@@ -1,0 +1,7 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "deepseek-peak-status"
+name = "DeepSeek Off-Peak"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.js"
+description = "DeepSeek API peak/off-peak indicator with schedule and pricing"
