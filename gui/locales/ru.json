@@ -1,0 +1,6 @@
+{
+  "indicator.label.peak": "DeepSeek API: сейчас пиковые часы",
+  "indicator.label.offPeak": "DeepSeek API: сейчас непиковые часы",
+  "indicator.help.peak": "Пиковые часы — нажмите для расписания и цен",
+  "indicator.help.offPeak": "Непиковые часы — нажмите для расписания и цен"
+}
