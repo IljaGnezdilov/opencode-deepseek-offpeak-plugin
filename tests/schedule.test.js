@@ -2,7 +2,7 @@
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { isPeak, msUntilNextChange } = require("../gui/schedule.js");
+const { isPeak, msUntilNextChange, localWeek, groupDays } = require("../gui/schedule.js");
 const { EMBEDDED_PROFILE } = require("../gui/embedded.js");
 
 const { schedule } = EMBEDDED_PROFILE;
@@ -119,4 +119,215 @@ test("msUntilNextChange: invariants across a full week", () => {
 test("msUntilNextChange: fallback of 24 hours when there are no windows", () => {
   const empty = { timezone: /** @type {const} */ ("UTC"), peakWindows: [], excludesHolidays: true };
   assert.equal(msUntilNextChange(empty, utc(0, 12, 34)), DAY_MS);
+});
+
+/**
+ * Local date of the Monday of the local (Monday..Sunday) week containing `ms`.
+ * Uses the machine's local time zone, like `localWeek`.
+ *
+ * @param {number} ms
+ * @returns {{ year: number, month: number, date: number }}
+ */
+function localMonday(ms) {
+  const date = new Date(ms);
+  const offset = (date.getDay() + 6) % 7;
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - offset);
+  return { year: monday.getFullYear(), month: monday.getMonth(), date: monday.getDate() };
+}
+
+/**
+ * Instant (ms) of a local boundary: `minutes` from local midnight of local
+ * day `index` (0 = Monday, ..., 6 = Sunday) of the week containing `ms`.
+ *
+ * @param {number} ms
+ * @param {number} index
+ * @param {number} minutes
+ * @returns {number}
+ */
+function localInstant(ms, index, minutes) {
+  const monday = localMonday(ms);
+  return new Date(monday.year, monday.month, monday.date + index, 0, minutes).getTime();
+}
+
+/**
+ * Total length in minutes of all ranges in a local week.
+ *
+ * @param {import("../gui/schedule.js").LocalDay[]} week
+ * @returns {number}
+ */
+function totalMinutes(week) {
+  return week.reduce(
+    (sum, day) => sum + day.ranges.reduce((daySum, range) => daySum + (range.to - range.from), 0),
+    0,
+  );
+}
+
+test("localWeek: embedded schedule has 7 local days with weekday windows", () => {
+  const ms = Date.UTC(2026, 11, 23, 12, 0); // Wednesday
+  const week = localWeek(schedule, ms);
+
+  assert.equal(week.length, 7);
+  assert.deepEqual(week.map((day) => day.day), [1, 2, 3, 4, 5, 6, 0]);
+
+  // Which local days carry peaks depends on the machine's UTC offset (with a
+  // negative offset Monday UTC falls on local Sunday, and windows can straddle
+  // the local week boundary), so do not hardcode local weekdays here.
+  const allRanges = week.flatMap((localDay) => localDay.ranges);
+  assert.equal(allRanges.length, 10);
+  const durations = allRanges.map((range) => range.to - range.from).sort((a, b) => a - b);
+  assert.deepEqual(durations, [180, 180, 180, 180, 180, 240, 240, 240, 240, 240]);
+  for (const range of allRanges) {
+    assert.equal(range.endsNextDay, false);
+    assert.ok(Number.isInteger(range.from) && Number.isInteger(range.to));
+    assert.ok(0 <= range.from && range.from < range.to && range.to <= 1440);
+  }
+  assert.equal(totalMinutes(week), 2100);
+});
+
+test("localWeek: ranges match isPeak boundaries and total 2100 minutes", () => {
+  const moments = [
+    Date.UTC(2026, 11, 21, 0, 10), // Monday early UTC
+    Date.UTC(2026, 11, 23, 12, 0), // Wednesday midday UTC
+    Date.UTC(2026, 11, 25, 23, 30), // Friday late UTC
+    Date.UTC(2026, 11, 27, 12, 0), // Sunday
+    Date.UTC(2026, 6, 15, 12, 0), // summer Wednesday
+    Date.UTC(2026, 5, 1, 2, 0), // summer Monday
+  ];
+
+  for (const ms of moments) {
+    const week = localWeek(schedule, ms);
+    assert.equal(week.length, 7);
+    assert.deepEqual(week.map((day) => day.day), [1, 2, 3, 4, 5, 6, 0]);
+    assert.equal(totalMinutes(week), 2100);
+
+    week.forEach((localDay, index) => {
+      let previousTo = -Infinity;
+      for (const range of localDay.ranges) {
+        const label = `${new Date(ms).toISOString()} day ${localDay.day} ${range.from}-${range.to}`;
+        assert.ok(Number.isInteger(range.from) && Number.isInteger(range.to), label);
+        assert.ok(0 <= range.from && range.from < range.to && range.to <= 1440, label);
+        assert.ok(range.from >= previousTo, `ranges overlap: ${label}`);
+        assert.equal(range.endsNextDay, false, label);
+        previousTo = range.to;
+
+        const fromMs = localInstant(ms, index, range.from);
+        const toMs = localInstant(ms, index, range.to);
+        assert.equal(isPeak(schedule, fromMs), true, `start must be peak: ${label}`);
+        assert.equal(
+          isPeak(schedule, fromMs - MINUTE_MS),
+          false,
+          `minute before start must be off-peak: ${label}`,
+        );
+        assert.equal(isPeak(schedule, toMs), false, `end must be off-peak: ${label}`);
+        assert.equal(
+          isPeak(schedule, toMs - MINUTE_MS),
+          true,
+          `minute before end must be peak: ${label}`,
+        );
+      }
+    });
+  }
+});
+
+test("localWeek: week starts at local Monday midnight and is stable within the week", () => {
+  const wednesday = Date.UTC(2026, 11, 23, 12, 0);
+  const mondayMs = localInstant(wednesday, 0, 0);
+  assert.equal(new Date(mondayMs).getDay(), 1);
+  assert.equal(new Date(mondayMs).getHours(), 0);
+
+  const week = localWeek(schedule, mondayMs);
+  assert.deepEqual(localWeek(schedule, wednesday), week);
+  assert.deepEqual(localWeek(schedule, mondayMs + 3 * DAY_MS), week);
+});
+
+test("localWeek: window crossing local midnight is split into two days", () => {
+  const ms = Date.UTC(2026, 11, 23, 12, 0); // Wednesday
+  const monday = localMonday(ms);
+  // Local Monday 23:30, i.e. the instant 30 minutes before local Tuesday midnight.
+  const mondayLateMs = new Date(monday.year, monday.month, monday.date, 23, 30).getTime();
+  const utcBoundary = new Date(mondayLateMs);
+  const utcStart = utcBoundary.getUTCHours() * 60 + utcBoundary.getUTCMinutes();
+  const crossingSchedule = {
+    timezone: /** @type {const} */ ("UTC"),
+    excludesHolidays: true,
+    peakWindows: [{ day: utcBoundary.getUTCDay(), start: utcStart, end: utcStart + 60 }],
+  };
+
+  const week = localWeek(crossingSchedule, ms);
+  assert.deepEqual(week[0].ranges, [{ from: 1410, to: 1440, endsNextDay: false }]);
+  assert.deepEqual(week[1].ranges, [{ from: 0, to: 30, endsNextDay: false }]);
+  for (const index of [2, 3, 4, 5, 6]) {
+    assert.deepEqual(week[index].ranges, []);
+  }
+  assert.equal(totalMinutes(week), 60);
+  assert.deepEqual(groupDays(week).map((group) => group.days), [[1], [2]]);
+});
+
+test("groupDays: embedded week groups consecutive local peak days", () => {
+  const week = localWeek(schedule, Date.UTC(2026, 11, 23, 12, 0));
+  const groups = groupDays(week);
+
+  // Expected group layout derived from the local week itself: runs of
+  // consecutive non-empty local days (TZ-independent, no hardcoded days).
+  const expectedDays = [];
+  week.forEach((localDay, index) => {
+    if (localDay.ranges.length === 0) return;
+    const previous = expectedDays[expectedDays.length - 1];
+    const sameAsPreviousDay =
+      previous !== undefined &&
+      previous.lastIndex === index - 1 &&
+      JSON.stringify(week[index - 1].ranges) === JSON.stringify(localDay.ranges);
+    if (sameAsPreviousDay) {
+      previous.days.push(localDay.day);
+      previous.lastIndex = index;
+    } else {
+      expectedDays.push({ days: [localDay.day], lastIndex: index });
+    }
+  });
+
+  assert.deepEqual(groups.map((group) => group.days), expectedDays.map((entry) => entry.days));
+  assert.equal(
+    groups.reduce((count, group) => count + group.days.length, 0),
+    week.filter((localDay) => localDay.ranges.length > 0).length,
+  );
+  for (const group of groups) {
+    const day = week.find((localDay) => localDay.day === group.days[0]);
+    assert.ok(day !== undefined);
+    assert.deepEqual(group.ranges, day.ranges);
+  }
+});
+
+test("groupDays: merges only adjacent identical days and omits empty days", () => {
+  const peak = [{ from: 60, to: 120, endsNextDay: false }];
+  const other = [{ from: 300, to: 360, endsNextDay: false }];
+  /** @type {import("../gui/schedule.js").LocalDay[]} */
+  const week = [
+    { day: 1, ranges: peak },
+    { day: 2, ranges: peak },
+    { day: 3, ranges: other },
+    { day: 4, ranges: [] },
+    { day: 5, ranges: peak }, // not adjacent to Monday: separate group
+    { day: 6, ranges: [] },
+    { day: 0, ranges: other }, // Sunday never wraps to Monday
+  ];
+
+  const groups = groupDays(week);
+  assert.deepEqual(groups.map((group) => group.days), [[1, 2], [3], [5], [0]]);
+  assert.deepEqual(groups.map((group) => group.ranges), [peak, other, peak, other]);
+});
+
+test("groupDays: Saturday and Sunday group together when identical", () => {
+  const peak = [{ from: 0, to: 60, endsNextDay: false }];
+  /** @type {import("../gui/schedule.js").LocalDay[]} */
+  const week = [
+    { day: 1, ranges: [] },
+    { day: 2, ranges: [] },
+    { day: 3, ranges: [] },
+    { day: 4, ranges: [] },
+    { day: 5, ranges: [] },
+    { day: 6, ranges: peak },
+    { day: 0, ranges: peak },
+  ];
+
+  assert.deepEqual(groupDays(week).map((group) => group.days), [[6, 0]]);
 });
