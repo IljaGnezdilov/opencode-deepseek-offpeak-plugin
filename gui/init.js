@@ -12,6 +12,26 @@ const plugin = require("@opencode/plugin");
 const ui = require("@opencode/ui");
 const { isPeak, msUntilNextChange, localWeek, groupDays } = require("./schedule.js");
 const { EMBEDDED_PROFILE } = require("./embedded.js");
+const { parsePricing, PricingParseError, isProfile } = require("./pricing.js");
+
+/**
+ * @typedef {import("./embedded.js").Profile} Profile
+ */
+
+/**
+ * State of the pricing refresh shown in the dialog. `attempt` grows on every
+ * refresh(); a response is applied only while its attempt is still current, so
+ * a late answer cannot overwrite a newer refresh.
+ *
+ * @typedef {object} RefreshState
+ * @property {"idle" | "loading" | "error"} tag
+ * @property {number} attempt
+ * @property {null | "network" | "http" | "parse"} code
+ * @property {number} status HTTP status for code "http", 0 otherwise
+ */
+
+/** Default pricing source; the `sourceUrl` plugin option can point at a mirror or proxy. */
+const DEFAULT_SOURCE_URL = "https://api-docs.deepseek.com/quick_start/pricing.md";
 
 /** Longest wait between status checks; a bounded delay lets the timer self-heal after system sleep. */
 const MAX_TICK_SECONDS = 900;
@@ -54,18 +74,38 @@ function formatMinutes(minutes) {
 }
 
 module.exports = plugin.defineWindow((ctx) => {
-  // Redraw trigger: fired on status change and on interface language change.
+  // Redraw trigger: fired on status change, refresh state change and interface language change.
   const changed = ctx.CreateSignal();
 
-  // Current indicator state; tick() is the only writer that fires `changed` for it.
-  /** @type {"peak" | "offPeak"} */
-  let status = isPeak(EMBEDDED_PROFILE.schedule, Date.now()) ? "peak" : "offPeak";
+  // Pricing source URL; the `sourceUrl` option lets a mirror or proxy stand in
+  // for the official page when it is unreachable.
+  const sourceUrl =
+    typeof ctx.options?.sourceUrl === "string" && ctx.options.sourceUrl.length > 0
+      ? ctx.options.sourceUrl
+      : DEFAULT_SOURCE_URL;
 
   const I18n = ctx.GetService("I18n");
   // Language change rebuilds the localized label and tooltip.
   I18n.Changed.Connect(() => changed.Fire());
 
   const Dialog = ctx.GetService("Dialog");
+  const Http = ctx.GetService("Http");
+  const Store = ctx.GetService("Store");
+
+  const profileStore = Store.Value("profile", /** @type {Profile | null} */ (null));
+
+  // Effective profile: the saved live profile when valid, else the built-in snapshot.
+  /** @type {Profile} */
+  let profile = isProfile(profileStore.Get())
+    ? /** @type {Profile} */ (profileStore.Get())
+    : EMBEDDED_PROFILE;
+
+  // Current indicator state; tick() and applyProfile() are its writers, both fire `changed`.
+  /** @type {"peak" | "offPeak"} */
+  let status = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
+
+  /** @type {RefreshState} */
+  let refreshState = { tag: "idle", attempt: 0, code: null, status: 0 };
 
   /**
    * @param {number} value
@@ -80,7 +120,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function scheduleTick() {
     if (timer) task.cancel(timer);
-    const delta = msUntilNextChange(EMBEDDED_PROFILE.schedule, Date.now());
+    const delta = msUntilNextChange(profile.schedule, Date.now());
     // Cap at MAX_TICK_SECONDS so a missed wake-up (system sleep) is corrected within 15 minutes.
     const seconds = Math.min(Math.max(1, Math.ceil(delta / 1000) + 1), MAX_TICK_SECONDS);
     timer = task.delay(seconds, tick);
@@ -88,7 +128,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function tick() {
     timer = null;
-    const next = isPeak(EMBEDDED_PROFILE.schedule, Date.now()) ? "peak" : "offPeak";
+    const next = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
     if (next !== status) {
       status = next;
       changed.Fire();
@@ -96,7 +136,84 @@ module.exports = plugin.defineWindow((ctx) => {
     scheduleTick();
   }
 
+  /**
+   * Applies a profile to status, timer and dialog. The single path that
+   * applies a profile is profileStore.Changed (including sets from another
+   * window); refresh() writes to the store and lets Changed apply it.
+   *
+   * @param {Profile} next
+   */
+  function applyProfile(next) {
+    profile = next;
+    refreshState = { tag: "idle", attempt: refreshState.attempt, code: null, status: 0 };
+    status = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
+    scheduleTick();
+    changed.Fire();
+  }
+
+  profileStore.Changed.Connect((value) => {
+    if (isProfile(value)) applyProfile(/** @type {Profile} */ (value));
+  });
+
+  /**
+   * Fetches the pricing page and stores a live profile on success, else keeps
+   * the current profile and records the failure for the dialog.
+   */
+  function refresh() {
+    const attempt = refreshState.attempt + 1;
+    refreshState = { tag: "loading", attempt, code: null, status: 0 };
+    changed.Fire();
+
+    /**
+     * Records a failure unless a newer refresh took over.
+     *
+     * @param {"network" | "http" | "parse"} code
+     * @param {number} httpStatus
+     */
+    const fail = (code, httpStatus) => {
+      if (refreshState.attempt !== attempt) return;
+      refreshState = { tag: "error", attempt, code, status: httpStatus };
+      changed.Fire();
+    };
+
+    task.spawn(async () => {
+      try {
+        const res = await Http.FetchAsync({
+          url: sourceUrl,
+          method: "GET",
+          headers: {
+            Accept: "text/markdown, text/plain;q=0.9, */*;q=0.1",
+            "Cache-Control": "no-cache",
+          },
+          timeout: 15,
+        });
+        if (res.status === 0) {
+          fail("network", 0);
+          return;
+        }
+        if (!res.ok) {
+          fail("http", res.status);
+          return;
+        }
+        const parsed = parsePricing(res.text);
+        if (refreshState.attempt !== attempt) return;
+        // profileStore.Changed applies the new profile synchronously.
+        profileStore.Set({
+          schema: 1,
+          source: "live",
+          at: Date.now(),
+          models: parsed.models,
+          schedule: parsed.schedule,
+        });
+      } catch (error) {
+        fail(error instanceof PricingParseError ? "parse" : "network", 0);
+      }
+    });
+  }
+
   scheduleTick();
+  // Background load on window open; the UI renders from the store or embedded data at once.
+  task.spawn(refresh);
 
   ctx.Disposing.Connect(() => {
     if (timer) task.cancel(timer);
@@ -137,7 +254,7 @@ module.exports = plugin.defineWindow((ctx) => {
     size: "normal",
     render: (view) =>
       view.Memo("pricing", String(changed.Version()), () => {
-        const groups = groupDays(localWeek(EMBEDDED_PROFILE.schedule, Date.now()));
+        const groups = groupDays(localWeek(profile.schedule, Date.now()));
         const statusColor = status === "peak" ? "status-danger" : "status-success";
 
         return ui.frame(
@@ -153,13 +270,33 @@ module.exports = plugin.defineWindow((ctx) => {
                 ui.box({ w: 12, h: 12, radius: 6, fill: statusColor }),
                 ui.text(I18n.T(status === "peak" ? "status.peak" : "status.offPeak")),
               ]),
-              // Data source and snapshot date.
+              // Data source: live fetch with update time, else the built-in snapshot date.
               ui.text(
-                `${I18n.T("source.embedded")} · ${I18n.T("dialog.embeddedAt", {
-                  date: I18n.Date(EMBEDDED_PROFILE.at, "monthDayYear"),
-                })}`,
+                profile.source === "live"
+                  ? `${I18n.T("source.live")} · ${I18n.T("dialog.updatedAt", {
+                      time: I18n.Date(profile.at, "dateTime"),
+                    })}`
+                  : `${I18n.T("source.embedded")} · ${I18n.T("dialog.embeddedAt", {
+                      date: I18n.Date(EMBEDDED_PROFILE.at, "monthDayYear"),
+                    })}`,
                 { color: "text-weak" },
               ),
+              // Last refresh failure; stays until a refresh succeeds.
+              ...(refreshState.tag === "error"
+                ? [
+                    ui.box({ fill: "status-danger-bg", radius: 8, px: 12, py: 8 }, [
+                      ui.text(
+                        I18n.T(
+                          "dialog.error." + refreshState.code,
+                          refreshState.code === "http"
+                            ? { status: refreshState.status }
+                            : {},
+                        ),
+                        { color: "status-danger-strong", size: 12 },
+                      ),
+                    ]),
+                  ]
+                : []),
               // Local peak hours, grouped by identical weekdays.
               ui.col({ gap: 6 }, [
                 ui.text(I18n.T("schedule.title"), { weight: "semibold" }),
@@ -193,7 +330,7 @@ module.exports = plugin.defineWindow((ctx) => {
               // Prices per 1M tokens for each model: off-peak and peak columns.
               ui.col({ gap: 6 }, [
                 ui.text(I18n.T("pricing.title"), { weight: "semibold" }),
-                ...EMBEDDED_PROFILE.models.map((model) =>
+                ...profile.models.map((model) =>
                   ui.col({ key: "model-" + model.id, gap: 6 }, [
                     ui.text(model.id, { mono: true, weight: "medium" }),
                     ui.col({ gap: 4 }, [
@@ -213,6 +350,17 @@ module.exports = plugin.defineWindow((ctx) => {
                     ]),
                   ]),
                 ),
+              ]),
+              // Manual refresh; shows the loader while a fetch is running.
+              ui.row({ justify: "end" }, [
+                ui.button({
+                  text: I18n.T("dialog.refresh"),
+                  icon: "refresh",
+                  variant: "primary",
+                  size: "small",
+                  loading: refreshState.tag === "loading",
+                  onPress: view.Handler(() => refresh()),
+                }),
               ]),
             ]),
           ],

@@ -57,6 +57,22 @@ test("locales: every literal I18n.T key in gui/init.js exists in both catalogs",
   for (const key of keys) assertKeyInCatalogs(key);
 });
 
+test("locales: refresh and refresh error keys exist in both catalogs", () => {
+  for (const key of [
+    "dialog.refresh",
+    "dialog.updatedAt",
+    "source.live",
+    "dialog.error.network",
+    "dialog.error.http",
+    "dialog.error.parse",
+  ]) {
+    assertKeyInCatalogs(key);
+  }
+  for (const catalog of [en, ru]) {
+    assert.ok(catalog["dialog.error.http"].includes("{{status}}"));
+  }
+});
+
 test("locales: day keys used dynamically in gui/init.js exist in both catalogs", () => {
   const source = fs.readFileSync(INIT_PATH, "utf8");
   if (/I18n\.T\("day\."\s*\+/.test(source)) {
