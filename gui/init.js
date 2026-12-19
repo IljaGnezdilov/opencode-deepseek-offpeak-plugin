@@ -20,8 +20,9 @@ const { parsePricing, PricingParseError, isProfile } = require("./pricing.js");
 
 /**
  * State of the pricing refresh shown in the dialog. `attempt` grows on every
- * refresh(); a response is applied only while its attempt is still current, so
- * a late answer cannot overwrite a newer refresh.
+ * refresh() and on every applied store update; a response is applied only
+ * while its attempt is still current, so a late answer cannot overwrite a
+ * newer refresh or a profile set by another window.
  *
  * @typedef {object} RefreshState
  * @property {"idle" | "loading" | "error"} tag
@@ -118,6 +119,9 @@ module.exports = plugin.defineWindow((ctx) => {
   /** @type {TaskHandle | null} */
   let timer = null;
 
+  // Last observed local UTC offset; a change means a DST transition has shifted the local schedule.
+  let timezoneOffset = new Date().getTimezoneOffset();
+
   function scheduleTick() {
     if (timer) task.cancel(timer);
     const delta = msUntilNextChange(profile.schedule, Date.now());
@@ -128,8 +132,12 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function tick() {
     timer = null;
+    // A changed UTC offset (DST) shifts the local schedule; firing invalidates the dialog memo.
+    const currentOffset = new Date().getTimezoneOffset();
+    const offsetChanged = currentOffset !== timezoneOffset;
+    timezoneOffset = currentOffset;
     const next = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
-    if (next !== status) {
+    if (next !== status || offsetChanged) {
       status = next;
       changed.Fire();
     }
@@ -145,7 +153,14 @@ module.exports = plugin.defineWindow((ctx) => {
    */
   function applyProfile(next) {
     profile = next;
-    refreshState = { tag: "idle", attempt: refreshState.attempt, code: null, status: 0 };
+    /**
+     * Incrementing attempt invalidates a late in-flight refresh of this
+     * window: when the store has just been updated (including by another
+     * window), the old response must not overwrite fresher data or show a
+     * stale error. The store is shared by all windows (StoreValue d.ts:
+     * "Fires also when another window sets it").
+     */
+    refreshState = { tag: "idle", attempt: refreshState.attempt + 1, code: null, status: 0 };
     status = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
     scheduleTick();
     changed.Fire();
@@ -154,6 +169,9 @@ module.exports = plugin.defineWindow((ctx) => {
   profileStore.Changed.Connect((value) => {
     if (isProfile(value)) applyProfile(/** @type {Profile} */ (value));
   });
+
+  /** @type {TaskHandle | null} */
+  let fetchTask = null;
 
   /**
    * Fetches the pricing page and stores a live profile on success, else keeps
@@ -176,7 +194,7 @@ module.exports = plugin.defineWindow((ctx) => {
       changed.Fire();
     };
 
-    task.spawn(async () => {
+    fetchTask = task.spawn(async () => {
       try {
         const res = await Http.FetchAsync({
           url: sourceUrl,
@@ -217,34 +235,42 @@ module.exports = plugin.defineWindow((ctx) => {
 
   ctx.Disposing.Connect(() => {
     if (timer) task.cancel(timer);
+    // Cancel a pending fetch when the window half is unloaded.
+    if (fetchTask) task.cancel(fetchTask);
   });
 
   ctx.AddSlot({
     id: "indicator",
     at: "window.overlay",
     render: (view, props) =>
-      view.Memo("indicator", String(changed.Version()), () => {
-        // Key "dot" is the pricing dialog's focus return target.
-        const dot = ui.box({
-          key: "dot",
-          pin: { right: 18, bottom: 18 },
-          w: 30,
-          h: 30,
-          radius: 15,
-          fill: status === "peak" ? "status-danger" : "status-success",
-          border: "bg-base",
-          borderWidth: 2,
-          role: "button",
-          focusable: true,
-          cursor: "pointer",
-          label: I18n.T(status === "peak" ? "indicator.label.peak" : "indicator.label.offPeak"),
-          help: I18n.T(status === "peak" ? "indicator.help.peak" : "indicator.help.offPeak"),
-          helpSide: "left",
-          pressScale: 0.94,
-          onPress: view.Handler(() => Dialog.Open("pricing")),
-        });
-        return ui.box({ w: props.width ?? "full", h: props.height ?? "full" }, [dot]);
-      }),
+      // Overlay size is part of the memo version: the host passes new dimensions
+      // on resize, and a stale cache would keep the old wrapper bounds.
+      view.Memo(
+        "indicator",
+        String(changed.Version()) + ":" + (props.width ?? "full") + "x" + (props.height ?? "full"),
+        () => {
+          // Key "dot" is the pricing dialog's focus return target.
+          const dot = ui.box({
+            key: "dot",
+            pin: { right: 18, bottom: 18 },
+            w: 30,
+            h: 30,
+            radius: 15,
+            fill: status === "peak" ? "status-danger" : "status-success",
+            border: "bg-base",
+            borderWidth: 2,
+            role: "button",
+            focusable: true,
+            cursor: "pointer",
+            label: I18n.T(status === "peak" ? "indicator.label.peak" : "indicator.label.offPeak"),
+            help: I18n.T(status === "peak" ? "indicator.help.peak" : "indicator.help.offPeak"),
+            helpSide: "left",
+            pressScale: 0.94,
+            onPress: view.Handler(() => Dialog.Open("pricing")),
+          });
+          return ui.box({ w: props.width ?? "full", h: props.height ?? "full" }, [dot]);
+        },
+      ),
   });
 
   // Modal dialog with the local peak schedule and current prices. Redraws

@@ -128,10 +128,120 @@ test("isProfile: accepts embedded profile and rejects malformed values", () => {
     { ...EMBEDDED_PROFILE, schedule: { peakWindows: [], excludesHolidays: true } },
     {
       ...EMBEDDED_PROFILE,
-      schedule: { timezone: "Local", peakWindows: [], excludesHolidays: true },
+      schedule: { ...EMBEDDED_PROFILE.schedule, timezone: "Local" },
     },
     { ...EMBEDDED_PROFILE, schedule: { timezone: "UTC", excludesHolidays: true } },
     { ...EMBEDDED_PROFILE, at: "2026-12-17" },
+    {
+      ...EMBEDDED_PROFILE,
+      schedule: { ...EMBEDDED_PROFILE.schedule, excludesHolidays: "yes" },
+    },
+  ];
+  for (const value of invalid) {
+    assert.equal(isProfile(value), false, `expected false for ${String(JSON.stringify(value))}`);
+  }
+});
+
+test("isProfile: rejects malformed models and schedule windows", () => {
+  /**
+   * Deep copy of the valid embedded profile, so each case breaks exactly one
+   * guard branch and fails only there.
+   *
+   * @param {(profile: any) => void} [mutate]
+   */
+  function copyProfile(mutate) {
+    const profile = structuredClone(EMBEDDED_PROFILE);
+    if (mutate) mutate(profile);
+    return profile;
+  }
+
+  const invalid = [
+    copyProfile((profile) => {
+      profile.schedule.peakWindows = [];
+    }),
+    {
+      ...EMBEDDED_PROFILE,
+      schedule: { timezone: "UTC", excludesHolidays: true },
+    },
+    {
+      ...EMBEDDED_PROFILE,
+      schedule: {
+        ...EMBEDDED_PROFILE.schedule,
+        peakWindows: [null],
+      },
+    },
+    {
+      ...EMBEDDED_PROFILE,
+      schedule: {
+        ...EMBEDDED_PROFILE.schedule,
+        peakWindows: [{ day: 1, start: 60.5, end: 240 }],
+      },
+    },
+    {
+      ...EMBEDDED_PROFILE,
+      schedule: {
+        ...EMBEDDED_PROFILE.schedule,
+        peakWindows: [{ day: 1, start: 240, end: 60 }],
+      },
+    },
+    {
+      ...EMBEDDED_PROFILE,
+      schedule: {
+        ...EMBEDDED_PROFILE.schedule,
+        peakWindows: [{ day: 7, start: 60, end: 240 }],
+      },
+    },
+    copyProfile((profile) => {
+      profile.schedule.peakWindows[0].day = -1;
+    }),
+    copyProfile((profile) => {
+      profile.schedule.peakWindows[0].start = -1;
+    }),
+    copyProfile((profile) => {
+      profile.schedule.peakWindows[0].end = 1441;
+    }),
+    copyProfile((profile) => {
+      profile.schedule.peakWindows[0].end = 60.5;
+    }),
+    copyProfile((profile) => {
+      delete profile.schedule.excludesHolidays;
+    }),
+    copyProfile((profile) => {
+      delete profile.at;
+    }),
+    {
+      ...EMBEDDED_PROFILE,
+      models: [null],
+    },
+    {
+      ...EMBEDDED_PROFILE,
+      models: [{ ...EMBEDDED_PROFILE.models[0], id: 42 }],
+    },
+    {
+      ...EMBEDDED_PROFILE,
+      models: [{ ...EMBEDDED_PROFILE.models[0], id: "" }],
+    },
+    copyProfile((profile) => {
+      profile.models[0].prices.cacheHit = null;
+    }),
+    copyProfile((profile) => {
+      profile.models[0].prices.cacheHit.offPeak = 0;
+    }),
+    copyProfile((profile) => {
+      delete profile.models[0].prices.output;
+    }),
+    {
+      ...EMBEDDED_PROFILE,
+      models: [
+        {
+          ...EMBEDDED_PROFILE.models[0],
+          prices: {
+            ...EMBEDDED_PROFILE.models[0].prices,
+            cacheMiss: { offPeak: "0.1", peak: 0.3 },
+          },
+        },
+      ],
+    },
   ];
   for (const value of invalid) {
     assert.equal(isProfile(value), false, `expected false for ${String(JSON.stringify(value))}`);

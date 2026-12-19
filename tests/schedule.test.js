@@ -177,7 +177,6 @@ test("localWeek: embedded schedule has 7 local days with weekday windows", () =>
   const durations = allRanges.map((range) => range.to - range.from).sort((a, b) => a - b);
   assert.deepEqual(durations, [180, 180, 180, 180, 180, 240, 240, 240, 240, 240]);
   for (const range of allRanges) {
-    assert.equal(range.endsNextDay, false);
     assert.ok(Number.isInteger(range.from) && Number.isInteger(range.to));
     assert.ok(0 <= range.from && range.from < range.to && range.to <= 1440);
   }
@@ -207,7 +206,6 @@ test("localWeek: ranges match isPeak boundaries and total 2100 minutes", () => {
         assert.ok(Number.isInteger(range.from) && Number.isInteger(range.to), label);
         assert.ok(0 <= range.from && range.from < range.to && range.to <= 1440, label);
         assert.ok(range.from >= previousTo, `ranges overlap: ${label}`);
-        assert.equal(range.endsNextDay, false, label);
         previousTo = range.to;
 
         const fromMs = localInstant(ms, index, range.from);
@@ -254,8 +252,8 @@ test("localWeek: window crossing local midnight is split into two days", () => {
   };
 
   const week = localWeek(crossingSchedule, ms);
-  assert.deepEqual(week[0].ranges, [{ from: 1410, to: 1440, endsNextDay: false }]);
-  assert.deepEqual(week[1].ranges, [{ from: 0, to: 30, endsNextDay: false }]);
+  assert.deepEqual(week[0].ranges, [{ from: 1410, to: 1440 }]);
+  assert.deepEqual(week[1].ranges, [{ from: 0, to: 30 }]);
   for (const index of [2, 3, 4, 5, 6]) {
     assert.deepEqual(week[index].ranges, []);
   }
@@ -298,8 +296,8 @@ test("groupDays: embedded week groups consecutive local peak days", () => {
 });
 
 test("groupDays: merges only adjacent identical days and omits empty days", () => {
-  const peak = [{ from: 60, to: 120, endsNextDay: false }];
-  const other = [{ from: 300, to: 360, endsNextDay: false }];
+  const peak = [{ from: 60, to: 120 }];
+  const other = [{ from: 300, to: 360 }];
   /** @type {import("../gui/schedule.js").LocalDay[]} */
   const week = [
     { day: 1, ranges: peak },
@@ -317,7 +315,7 @@ test("groupDays: merges only adjacent identical days and omits empty days", () =
 });
 
 test("groupDays: Saturday and Sunday group together when identical", () => {
-  const peak = [{ from: 0, to: 60, endsNextDay: false }];
+  const peak = [{ from: 0, to: 60 }];
   /** @type {import("../gui/schedule.js").LocalDay[]} */
   const week = [
     { day: 1, ranges: [] },

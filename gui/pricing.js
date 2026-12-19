@@ -312,12 +312,67 @@ function parsePricing(markdown) {
 }
 
 /**
- * Checks whether `x` looks like a `Profile` produced by the plugin.
+ * @param {unknown} x
+ * @returns {boolean}
+ */
+function isRecord(x) {
+  return x !== null && typeof x === "object";
+}
+
+/**
+ * @param {unknown} x
+ * @returns {boolean}
+ */
+function isPricePair(x) {
+  if (!isRecord(x)) return false;
+  const pair = /** @type {{ offPeak?: unknown, peak?: unknown }} */ (x);
+  return [pair.offPeak, pair.peak].every(
+    (value) => typeof value === "number" && Number.isFinite(value) && value > 0,
+  );
+}
+
+/**
+ * @param {unknown} x
+ * @returns {boolean}
+ */
+function isModelPrice(x) {
+  if (!isRecord(x)) return false;
+  const model = /** @type {{ id?: unknown, prices?: unknown }} */ (x);
+  if (typeof model.id !== "string" || model.id.length === 0) return false;
+  if (!isRecord(model.prices)) return false;
+  const prices = /** @type {{ cacheHit?: unknown, cacheMiss?: unknown, output?: unknown }} */ (
+    model.prices
+  );
+  return (
+    isPricePair(prices.cacheHit) && isPricePair(prices.cacheMiss) && isPricePair(prices.output)
+  );
+}
+
+/**
+ * @param {unknown} x
+ * @returns {boolean}
+ */
+function isUtcWindow(x) {
+  if (!isRecord(x)) return false;
+  const window = /** @type {{ day?: unknown, start?: unknown, end?: unknown }} */ (x);
+  if (typeof window.day !== "number" || !Number.isInteger(window.day)) return false;
+  if (window.day < 0 || window.day > 6) return false;
+  if (typeof window.start !== "number" || !Number.isInteger(window.start)) return false;
+  if (typeof window.end !== "number" || !Number.isInteger(window.end)) return false;
+  return 0 <= window.start && window.start < window.end && window.end <= 1440;
+}
+
+/**
+ * Checks whether `x` is a well-formed `Profile` produced by the plugin.
  *
- * Deliberately shallow: verifies `schema === 1`, non-empty `models` array,
- * `schedule` object with a `peakWindows` array and `timezone === "UTC"`, and
- * numeric `at`. It does not validate individual prices, window contents or
- * `source`; full validation happens in `parsePricing` when data is parsed.
+ * The wrapper is still checked shallowly, but the elements are validated too
+ * because the store may be corrupted from outside: `schema === 1`, numeric
+ * `at`, `schedule` with `timezone === "UTC"`, boolean `excludesHolidays` and
+ * non-empty `peakWindows` whose entries have integer `day` 0..6 and integer
+ * `start`/`end` with `0 <= start < end <= 1440`; every model has a non-empty
+ * string `id` and an object `prices` with `cacheHit`/`cacheMiss`/`output`
+ * pairs of finite numbers > 0. `source` is not checked; full validation of
+ * parsed data still happens in `parsePricing`.
  *
  * @param {unknown} x
  * @returns {boolean}
@@ -327,11 +382,17 @@ function isProfile(x) {
   const candidate = /** @type {{ schema?: unknown, models?: unknown, schedule?: unknown, at?: unknown }} */ (x);
   if (candidate.schema !== 1) return false;
   if (!Array.isArray(candidate.models) || candidate.models.length === 0) return false;
-  if (!candidate.schedule || typeof candidate.schedule !== "object") return false;
-  const schedule = /** @type {{ peakWindows?: unknown, timezone?: unknown }} */ (candidate.schedule);
+  if (!candidate.models.every(isModelPrice)) return false;
+  if (!isRecord(candidate.schedule)) return false;
+  const schedule = /** @type {{ peakWindows?: unknown, timezone?: unknown, excludesHolidays?: unknown }} */ (
+    candidate.schedule
+  );
   return (
     Array.isArray(schedule.peakWindows) &&
+    schedule.peakWindows.length > 0 &&
+    schedule.peakWindows.every(isUtcWindow) &&
     schedule.timezone === "UTC" &&
+    typeof schedule.excludesHolidays === "boolean" &&
     typeof candidate.at === "number"
   );
 }

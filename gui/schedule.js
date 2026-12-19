@@ -40,7 +40,6 @@
  * @typedef {object} LocalRange
  * @property {number} from First minute of the range (inclusive), 0 <= from < to <= 1440.
  * @property {number} to End minute of the range (exclusive), from < to <= 1440.
- * @property {boolean} endsNextDay Always false: ranges crossing local midnight are split, so each range ends within its day.
  */
 
 /**
@@ -189,7 +188,6 @@ function localWeek(schedule, ms) {
         localDay.ranges.push({
           from: localMinuteOfDay(overlapStartMs),
           to: overlapEndMs === localDay.endMs ? 1440 : localMinuteOfDay(overlapEndMs),
-          endsNextDay: false,
         });
       }
     }
