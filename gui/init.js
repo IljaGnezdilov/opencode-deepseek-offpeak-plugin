@@ -14,7 +14,7 @@ const ui = require("@opencode/ui");
 const { isPeak, msUntilNextChange, localWeek, groupDays } = require("./schedule.js");
 const { EMBEDDED_PROFILE } = require("./embedded.js");
 const { parsePricing, PricingParseError, isProfile } = require("./pricing.js");
-const { LOGO_VIEW_W, LOGO_VIEW_H, LOGO_W, LOGO_H, logoShapes } = require("./logo.js");
+const { LOGO_W, LOGO_H, logoShapes } = require("./logo.js");
 
 /**
  * @typedef {import("./embedded.js").Profile} Profile
@@ -281,7 +281,6 @@ module.exports = plugin.defineWindow((ctx) => {
               ui.canvas({
                 w: LOGO_W,
                 h: LOGO_H,
-                viewBox: [LOGO_VIEW_W, LOGO_VIEW_H],
                 shapes: logoShapes(status === "peak" ? "status-danger" : "status-success"),
               }),
             ],

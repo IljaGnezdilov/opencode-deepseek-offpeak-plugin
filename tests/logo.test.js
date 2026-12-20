@@ -6,13 +6,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const {
-  LOGO_PAD,
-  LOGO_VIEW_W,
-  LOGO_VIEW_H,
+  LOGO_MARGIN,
+  LOGO_SCALE,
+  LOGO_TX,
+  LOGO_TY,
   LOGO_W,
   LOGO_H,
-  LOGO_STROKE,
+  LOGO_SOURCE_PATH,
   LOGO_PATH,
+  scaleSvgPath,
   logoShapes,
 } = require("../gui/logo.js");
 
@@ -33,6 +35,7 @@ const EPS = 1e-9;
  * @typedef {object} ParsedPath
  * @property {string[]} commands Command letters in source order.
  * @property {Box[]} subpaths Bounding box of each subpath.
+ * @property {Array<{ x: number, y: number }>} points Absolute moveto, control, and endpoint coordinates in source order.
  * @property {Box} bbox Bounding box of all subpaths.
  */
 
@@ -102,6 +105,8 @@ function parsePath(d) {
   const commands = [];
   /** @type {Array<{ minX: number, minY: number, maxX: number, maxY: number }>} */
   const subpaths = [];
+  /** @type {Array<{ x: number, y: number }>} */
+  const points = [];
   /** @type {{ minX: number, minY: number, maxX: number, maxY: number } | null} */
   let current = null;
   let cur = { x: 0, y: 0 };
@@ -116,10 +121,12 @@ function parsePath(d) {
     current.maxY = Math.max(current.maxY, y);
   };
   const lineTo = (x, y) => {
+    points.push({ x, y });
     include(x, y);
     cur = { x, y };
   };
   const cubicTo = (p1, p2, p3) => {
+    points.push({ x: p1.x, y: p1.y }, { x: p2.x, y: p2.y }, { x: p3.x, y: p3.y });
     const [minX, maxX] = cubicRange(cur.x, p1.x, p2.x, p3.x);
     const [minY, maxY] = cubicRange(cur.y, p1.y, p2.y, p3.y);
     current.minX = Math.min(current.minX, minX);
@@ -142,6 +149,7 @@ function parsePath(d) {
       const point = relative ? { x: cur.x + x, y: cur.y + y } : { x, y };
       current = { minX: point.x, minY: point.y, maxX: point.x, maxY: point.y };
       subpaths.push(current);
+      points.push({ x: point.x, y: point.y });
       cur = point;
       start = point;
       prevCtrl = null;
@@ -209,7 +217,7 @@ function parsePath(d) {
     maxX: Math.max(...subpaths.map((box) => box.maxX)),
     maxY: Math.max(...subpaths.map((box) => box.maxY)),
   };
-  return { commands, subpaths, bbox };
+  return { commands, subpaths, points, bbox };
 }
 
 /**
@@ -248,36 +256,65 @@ test("logo: path is valid, within d and op budgets, and has 4 subpaths", () => {
   assert.equal(movetos, 4);
 });
 
-test("logo: geometry fits inside the viewBox with room for half the halo stroke", () => {
+test("logo: geometry fits inside the 30x22.5 element with a margin", () => {
   const { bbox } = parsePath(LOGO_PATH);
-  assert.ok(bbox.minX >= LOGO_STROKE / 2, `minX ${bbox.minX}`);
-  assert.ok(bbox.minY >= LOGO_STROKE / 2, `minY ${bbox.minY}`);
-  assert.ok(bbox.maxX <= LOGO_VIEW_W - LOGO_STROKE / 2, `maxX ${bbox.maxX}`);
-  assert.ok(bbox.maxY <= LOGO_VIEW_H - LOGO_STROKE / 2, `maxY ${bbox.maxY}`);
+  const MIN_MARGIN = 0.9;
+  assert.equal(LOGO_W, 30);
+  assert.equal(LOGO_H, 22.5);
+  assert.equal(LOGO_MARGIN, 1);
+  assert.ok(bbox.minX >= MIN_MARGIN, `minX ${bbox.minX}`);
+  assert.ok(bbox.minY >= MIN_MARGIN, `minY ${bbox.minY}`);
+  assert.ok(bbox.maxX <= LOGO_W - MIN_MARGIN, `maxX ${bbox.maxX}`);
+  assert.ok(bbox.maxY <= LOGO_H - MIN_MARGIN, `maxY ${bbox.maxY}`);
 });
 
-test("logo: path is traceable to the source fixture shifted by LOGO_PAD", () => {
+test("logo: path is an affine image of the source fixture with one scale and one translation", () => {
   const { d: sourceD, viewBox } = readFixture();
   assert.equal(viewBox, "0 0 195.0227 41.3595");
+  assert.equal(LOGO_SOURCE_PATH, sourceD);
 
   const source = parsePath(sourceD);
   const shifted = parsePath(LOGO_PATH);
 
   assert.equal(source.subpaths.length, 4);
   assert.deepEqual(shifted.commands, source.commands);
+  assert.equal(shifted.points.length, source.points.length);
+  for (let i = 0; i < source.points.length; i++) {
+    assertClose(shifted.points[i].x, source.points[i].x * LOGO_SCALE + LOGO_TX, 1e-3, `point ${i} x`);
+    assertClose(shifted.points[i].y, source.points[i].y * LOGO_SCALE + LOGO_TY, 1e-3, `point ${i} y`);
+  }
   for (let i = 0; i < source.subpaths.length; i++) {
     const from = source.subpaths[i];
     const to = shifted.subpaths[i];
-    assertClose(to.minX, from.minX + LOGO_PAD, 1e-2, `subpath ${i} minX`);
-    assertClose(to.minY, from.minY + LOGO_PAD, 1e-2, `subpath ${i} minY`);
-    assertClose(to.maxX, from.maxX + LOGO_PAD, 1e-2, `subpath ${i} maxX`);
-    assertClose(to.maxY, from.maxY + LOGO_PAD, 1e-2, `subpath ${i} maxY`);
+    assertClose(to.minX, from.minX * LOGO_SCALE + LOGO_TX, 1e-3, `subpath ${i} minX`);
+    assertClose(to.minY, from.minY * LOGO_SCALE + LOGO_TY, 1e-3, `subpath ${i} minY`);
+    assertClose(to.maxX, from.maxX * LOGO_SCALE + LOGO_TX, 1e-3, `subpath ${i} maxX`);
+    assertClose(to.maxY, from.maxY * LOGO_SCALE + LOGO_TY, 1e-3, `subpath ${i} maxY`);
   }
 
   const width = source.bbox.maxX - source.bbox.minX;
   const height = source.bbox.maxY - source.bbox.minY;
   assertClose(width, 56.2, 1e-2, "source width");
   assertClose(height, 41.36, 1e-2, "source height");
+  assertClose(LOGO_SCALE, (LOGO_W - 2 * LOGO_MARGIN) / width, 1e-4, "scale");
+  assertClose(LOGO_TY, (LOGO_H - height * LOGO_SCALE) / 2, 1e-4, "vertical centering");
+});
+
+test("logo: scaleSvgPath is pure and maps absolute and relative commands affinely", () => {
+  const input = "M10,20c5,0 0,5 -5,0S0,10 5,10Z";
+  const first = scaleSvgPath(input, 2, 1, 3);
+  const second = scaleSvgPath(input, 2, 1, 3);
+  assert.equal(first, second);
+  assert.doesNotMatch(first, /\d-\d/);
+
+  const source = parsePath(input);
+  const output = parsePath(first);
+  assert.deepEqual(output.commands, source.commands);
+  assert.equal(output.points.length, source.points.length);
+  for (let i = 0; i < source.points.length; i++) {
+    assertClose(output.points[i].x, source.points[i].x * 2 + 1, 1e-3, `scaled point ${i} x`);
+    assertClose(output.points[i].y, source.points[i].y * 2 + 3, 1e-3, `scaled point ${i} y`);
+  }
 });
 
 test("logo: gui/init.js wires the indicator slot to the logo contract", () => {
@@ -286,17 +323,19 @@ test("logo: gui/init.js wires the indicator slot to the logo contract", () => {
   assert.match(source, /focusReturn:\s*"dot"/);
   assert.match(source, /pin:\s*\{\s*right:\s*18,\s*bottom:\s*18\s*,?\s*\}/);
   assert.match(source, /center:\s*true/);
-  assert.match(source, /ui\.canvas\(/);
+  const canvasCall = source.match(/ui\.canvas\(\{([\s\S]*?)\}\)/);
+  assert.ok(canvasCall, "init.js uses ui.canvas");
+  assert.doesNotMatch(canvasCall[1], /viewBox/);
+  assert.doesNotMatch(source, /viewBox\s*:/);
+  assert.match(canvasCall[1], /w:\s*LOGO_W/);
+  assert.match(canvasCall[1], /h:\s*LOGO_H/);
+  assert.match(canvasCall[1], /shapes:\s*logoShapes\(/);
   assert.match(source, /logoShapes\(/);
+  assert.doesNotMatch(source, /LOGO_VIEW_/);
   assert.match(source, /status === "peak" \? "status-danger" : "status-success"/);
 });
 
-test("logo: viewBox aspect matches the canvas element aspect", () => {
-  assert.ok(Math.abs(LOGO_VIEW_W / LOGO_VIEW_H - LOGO_W / LOGO_H) < 1e-9);
-  assert.equal(LOGO_W, 30);
-});
-
-test("logo: logoShapes builds the expected canvas path op per fill token", () => {
+test("logo: logoShapes builds one flat path op per fill token without a stroke", () => {
   const danger = logoShapes("status-danger");
   const success = logoShapes("status-success");
 
@@ -307,19 +346,18 @@ test("logo: logoShapes builds the expected canvas path op per fill token", () =>
     d: LOGO_PATH,
     fill: "status-danger",
     fillRule: "nonzero",
-    stroke: "bg-base",
-    strokeWidth: LOGO_STROKE,
-    join: "round",
   });
   assert.deepEqual(success[0], {
     kind: "path",
     d: LOGO_PATH,
     fill: "status-success",
     fillRule: "nonzero",
-    stroke: "bg-base",
-    strokeWidth: LOGO_STROKE,
-    join: "round",
   });
+  for (const shape of [danger[0], success[0]]) {
+    assert.equal("stroke" in shape, false);
+    assert.equal("strokeWidth" in shape, false);
+    assert.equal("join" in shape, false);
+  }
   assert.notEqual(danger[0].fill, success[0].fill);
   assert.ok(danger.length <= 2048);
   assert.ok(success.length <= 2048);
@@ -330,4 +368,5 @@ test("logo: logoShapes builds the expected canvas path op per fill token", () =>
 test("logo: parser rejects unknown commands", () => {
   assert.throws(() => parsePath("M0,0 L10,10"), /unsupported path command/);
   assert.throws(() => parsePath("M0,0Q1,1 2,2"), /unsupported path command/);
+  assert.throws(() => scaleSvgPath("M0,0L10,10", 1, 0, 0), /unsupported path command/);
 });

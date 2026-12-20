@@ -95,7 +95,7 @@ npm run typecheck    # tsc --noEmit -p gui/tsconfig.json
 | --- | --- |
 | `gui/plugin.toml` | манифест: id, версия, контракт, capability `network`, хранилище `profile` |
 | `gui/init.js` | оконная половина: слот-индикатор, диалог, загрузка по сети, кэш |
-| `gui/logo.js` | геометрия логотипа DeepSeek (SVG path) и фабрика фигур ui.canvas |
+| `gui/logo.js` | геометрия логотипа DeepSeek: SVG path, запечённый в логические px элемента 30×22.5 (без `viewBox`), и фабрика фигур `ui.canvas` — одна плоская заливка без обводки |
 | `gui/pricing.js` | парсер markdown-страницы цен: модели, цены, расписание |
 | `gui/schedule.js` | проверка пикового часа, пересчёт UTC-расписания в местную неделю |
 | `gui/embedded.js` | встроенный снимок цен и расписания от 17.12.2026 |
