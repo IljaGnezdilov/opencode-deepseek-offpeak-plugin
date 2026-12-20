@@ -261,6 +261,62 @@ test("localWeek: window crossing local midnight is split into two days", () => {
   assert.deepEqual(groupDays(week).map((group) => group.days), [[1], [2]]);
 });
 
+test("localWeek: explicit UTC+5 offset shifts windows to 06:00-09:00 and 11:00-15:00", () => {
+  const ms = Date.UTC(2026, 11, 23, 12, 0); // Wednesday
+  const week = localWeek(schedule, ms, 300);
+
+  assert.deepEqual(week.map((day) => day.day), [1, 2, 3, 4, 5, 6, 0]);
+  const weekday = [
+    { from: 360, to: 540 }, // 06:00-09:00
+    { from: 660, to: 900 }, // 11:00-15:00
+  ];
+  for (const localDay of week.slice(0, 5)) {
+    assert.deepEqual(localDay.ranges, weekday);
+  }
+  assert.deepEqual(week[5].ranges, []);
+  assert.deepEqual(week[6].ranges, []);
+  assert.equal(totalMinutes(week), 2100);
+});
+
+test("localWeek: explicit UTC-5 offset shifts windows to previous local day evening", () => {
+  const ms = Date.UTC(2026, 11, 23, 12, 0); // Wednesday
+  const week = localWeek(schedule, ms, -300);
+
+  assert.deepEqual(week.map((day) => day.day), [1, 2, 3, 4, 5, 6, 0]);
+  // 01:00-05:00 from the same UTC day's second window, plus 20:00-23:00
+  // from the next UTC day's first window.
+  const monThu = [
+    { from: 60, to: 300 }, // 01:00-05:00
+    { from: 1200, to: 1380 }, // 20:00-23:00
+  ];
+  for (const localDay of week.slice(0, 4)) {
+    assert.deepEqual(localDay.ranges, monThu);
+  }
+  // Friday has no following UTC weekday window.
+  assert.deepEqual(week[4].ranges, [{ from: 60, to: 300 }]);
+  assert.deepEqual(week[5].ranges, []);
+  // Sunday gets the Monday UTC first window shifted back a day.
+  assert.deepEqual(week[6].ranges, [{ from: 1200, to: 1380 }]);
+  assert.equal(totalMinutes(week), 2100);
+});
+
+test("localWeek: fractional UTC+5:45 offset shifts windows by 45 minutes", () => {
+  const ms = Date.UTC(2026, 11, 23, 12, 0); // Wednesday
+  const week = localWeek(schedule, ms, 345);
+
+  assert.deepEqual(week.map((day) => day.day), [1, 2, 3, 4, 5, 6, 0]);
+  const weekday = [
+    { from: 405, to: 585 }, // 06:45-09:45
+    { from: 705, to: 945 }, // 11:45-15:45
+  ];
+  for (const localDay of week.slice(0, 5)) {
+    assert.deepEqual(localDay.ranges, weekday);
+  }
+  assert.deepEqual(week[5].ranges, []);
+  assert.deepEqual(week[6].ranges, []);
+  assert.equal(totalMinutes(week), 2100);
+});
+
 test("groupDays: embedded week groups consecutive local peak days", () => {
   const week = localWeek(schedule, Date.UTC(2026, 11, 23, 12, 0));
   const groups = groupDays(week);

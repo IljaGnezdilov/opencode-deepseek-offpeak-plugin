@@ -111,25 +111,32 @@ function msUntilNextChange(schedule, ms) {
 }
 
 /**
- * Local wall-clock minutes since local midnight of the instant's local day.
+ * Local wall-clock minutes since local midnight of the instant's local day,
+ * measured in the shifted (client-offset) domain.
  *
- * @param {number} ms Unix timestamp in milliseconds.
+ * @param {number} ms Unix timestamp in milliseconds (shifted domain).
  * @returns {number}
  */
 function localMinuteOfDay(ms) {
   const date = new Date(ms);
-  return date.getHours() * 60 + date.getMinutes();
+  return date.getUTCHours() * 60 + date.getUTCMinutes();
 }
 
 /**
  * Converts the UTC schedule into the local week (Monday..Sunday) containing
- * `ms`, using the machine's local time zone.
+ * `ms`, using an explicit UTC offset in minutes.
  *
- * Window occurrences are matched in the instant domain: each UTC window is
- * turned into concrete `[startMs, endMs)` instants and intersected with each
- * local day `[localMondayMidnight, nextLocalMidnight)`. This keeps windows
- * correct across DST transitions, where local UTC offsets change inside the
- * week; plain "UTC minutes + offset" arithmetic would shift them.
+ * Desktop GUI VM runs UTC-pinned (`getTimezoneOffset()` is 0), so the host
+ * passes the client offset explicitly; the default falls back to the machine's
+ * current offset. Fractional offsets (e.g. `345` for UTC+5:45) are supported.
+ *
+ * Window occurrences are matched in the shifted-instant domain: every instant
+ * is shifted by `offsetMinutes`, and all day boundaries and wall-clock minutes
+ * are taken with UTC getters from the shifted instant. Each UTC window is
+ * turned into concrete `[startMs, endMs)` shifted instants and intersected with
+ * each local day `[localMondayMidnight, nextLocalMidnight)`. The offset is
+ * fixed for the whole week, so zones with DST are not tracked across
+ * transitions.
  *
  * Local days are ordered Monday..Sunday, with `day` numbered 0 = Sunday,
  * 1 = Monday, ..., 6 = Saturday. Ranges are in local wall-clock minutes from
@@ -137,50 +144,45 @@ function localMinuteOfDay(ms) {
  *
  * @param {Schedule} schedule
  * @param {number} ms Unix timestamp in milliseconds.
+ * @param {number} [offsetMinutes] Minutes from UTC (e.g. 300 for UTC+5, -300 for UTC-5); defaults to the machine's current offset.
  * @returns {LocalDay[]} Seven local days, Monday through Sunday.
  */
-function localWeek(schedule, ms) {
-  const current = new Date(ms);
-  const mondayOffset = (current.getDay() + 6) % 7;
-  const monday = new Date(
-    current.getFullYear(),
-    current.getMonth(),
-    current.getDate() - mondayOffset,
+function localWeek(schedule, ms, offsetMinutes = -new Date().getTimezoneOffset()) {
+  const offsetMs = offsetMinutes * MINUTE_MS;
+  const current = new Date(ms + offsetMs);
+  const mondayOffset = (current.getUTCDay() + 6) % 7;
+  const mondayMs = Date.UTC(
+    current.getUTCFullYear(),
+    current.getUTCMonth(),
+    current.getUTCDate() - mondayOffset,
   );
 
   /** @type {Array<{ day: number, ranges: LocalRange[], startMs: number, endMs: number }>} */
   const days = [];
   for (let index = 0; index < 7; index++) {
-    const dayStart = new Date(
-      monday.getFullYear(),
-      monday.getMonth(),
-      monday.getDate() + index,
-    );
-    const dayEnd = new Date(
-      monday.getFullYear(),
-      monday.getMonth(),
-      monday.getDate() + index + 1,
-    );
+    const dayStartMs = mondayMs + index * DAY_MS;
     days.push({
       day: (index + 1) % 7,
       ranges: [],
-      startMs: dayStart.getTime(),
-      endMs: dayEnd.getTime(),
+      startMs: dayStartMs,
+      endMs: dayStartMs + DAY_MS,
     });
   }
 
   const weekStartMs = days[0].startMs;
   const weekEndMs = days[6].endMs;
-  const firstUtcDay = Math.floor(weekStartMs / DAY_MS) - 1;
-  const lastUtcDay = Math.floor(weekEndMs / DAY_MS) + 1;
+  // UTC midnights around the shifted week; each is shifted into the same domain.
+  const firstUtcDay = Math.floor((weekStartMs - offsetMs) / DAY_MS) - 1;
+  const lastUtcDay = Math.floor((weekEndMs - offsetMs) / DAY_MS) + 1;
 
   for (let utcDayIndex = firstUtcDay; utcDayIndex <= lastUtcDay; utcDayIndex++) {
     const utcDayStartMs = utcDayIndex * DAY_MS;
     const utcDay = new Date(utcDayStartMs).getUTCDay();
+    const shiftedUtcDayStartMs = utcDayStartMs + offsetMs;
     for (const window of schedule.peakWindows) {
       if (window.day !== utcDay) continue;
-      const windowStartMs = utcDayStartMs + window.start * MINUTE_MS;
-      const windowEndMs = utcDayStartMs + window.end * MINUTE_MS;
+      const windowStartMs = shiftedUtcDayStartMs + window.start * MINUTE_MS;
+      const windowEndMs = shiftedUtcDayStartMs + window.end * MINUTE_MS;
       for (const localDay of days) {
         const overlapStartMs = Math.max(windowStartMs, localDay.startMs);
         const overlapEndMs = Math.min(windowEndMs, localDay.endMs);

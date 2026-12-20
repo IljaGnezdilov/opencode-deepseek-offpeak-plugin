@@ -85,6 +85,15 @@ module.exports = plugin.defineWindow((ctx) => {
       ? ctx.options.sourceUrl
       : DEFAULT_SOURCE_URL;
 
+  // Desktop GUI VM runs UTC-pinned, so `new Date()` reports a zero offset there;
+  // the `utcOffsetHours` option passes the client offset explicitly (fractional
+  // hours are allowed, e.g. 5.75 for UTC+5:45). Without it, the VM offset is used.
+  const utcOffsetOption = ctx.options?.utcOffsetHours;
+  const utcOffsetMinutes =
+    typeof utcOffsetOption === "number" && Number.isFinite(utcOffsetOption)
+      ? utcOffsetOption * 60
+      : -new Date().getTimezoneOffset();
+
   const I18n = ctx.GetService("I18n");
   // Language change rebuilds the localized label and tooltip.
   I18n.Changed.Connect(() => changed.Fire());
@@ -280,7 +289,7 @@ module.exports = plugin.defineWindow((ctx) => {
     size: "normal",
     render: (view) =>
       view.Memo("pricing", String(changed.Version()), () => {
-        const groups = groupDays(localWeek(profile.schedule, Date.now()));
+        const groups = groupDays(localWeek(profile.schedule, Date.now(), utcOffsetMinutes));
         const statusColor = status === "peak" ? "status-danger" : "status-success";
 
         return ui.frame(
@@ -290,7 +299,7 @@ module.exports = plugin.defineWindow((ctx) => {
               title: I18n.T("dialog.title"),
               description: I18n.T("dialog.description"),
             }),
-            ui.col({ gap: 16, px: 16 }, [
+            ui.col({ gap: 16, px: 16, w: "full" }, [
               // Current status: a small colored dot and its localized label.
               ui.row({ gap: 8, align: "center" }, [
                 ui.box({ w: 12, h: 12, radius: 6, fill: statusColor }),
@@ -318,13 +327,13 @@ module.exports = plugin.defineWindow((ctx) => {
                             ? { status: refreshState.status }
                             : {},
                         ),
-                        { color: "status-danger-strong", size: 12 },
+                        { color: "status-danger-strong", size: 12, wrap: true },
                       ),
                     ]),
                   ]
                 : []),
               // Local peak hours, grouped by identical weekdays.
-              ui.col({ gap: 6 }, [
+              ui.col({ gap: 6, w: "full" }, [
                 ui.text(I18n.T("schedule.title"), { weight: "semibold" }),
                 ...groups.map((group) => {
                   const first = I18n.T("day." + group.days[0]);
@@ -350,16 +359,16 @@ module.exports = plugin.defineWindow((ctx) => {
                     ],
                   );
                 }),
-                ui.text(I18n.T("schedule.utcNote"), { color: "text-weak", size: 12 }),
-                ui.text(I18n.T("schedule.offPeakNote"), { color: "text-weak", size: 12 }),
+                ui.text(I18n.T("schedule.utcNote"), { color: "text-weak", size: 12, wrap: true }),
+                ui.text(I18n.T("schedule.offPeakNote"), { color: "text-weak", size: 12, wrap: true }),
               ]),
               // Prices per 1M tokens for each model: off-peak and peak columns.
-              ui.col({ gap: 6 }, [
+              ui.col({ gap: 6, w: "full" }, [
                 ui.text(I18n.T("pricing.title"), { weight: "semibold" }),
                 ...profile.models.map((model) =>
-                  ui.col({ key: "model-" + model.id, gap: 6 }, [
+                  ui.col({ key: "model-" + model.id, gap: 6, w: "full" }, [
                     ui.text(model.id, { mono: true, weight: "medium" }),
-                    ui.col({ gap: 4 }, [
+                    ui.col({ gap: 4, w: "full" }, [
                       ui.row({ gap: 8, align: "center" }, [
                         ui.spacer({ grow: 1 }),
                         ui.text(I18n.T("pricing.offPeak"), PRICE_HEAD),
