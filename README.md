@@ -1,66 +1,75 @@
 # DeepSeek Off-Peak
 
-GUI-плагин для OpenCode Desktop (id `deepseek-peak-status`): плавающий логотип DeepSeek (кит) в правом нижнем углу окна показывает, идут ли сейчас пиковые часы API DeepSeek (красный — пиковые, зелёный — непиковые), а по клику открывает расписание пиковых часов в вашем местном времени и актуальные цены.
+**English** | [Русский](README.ru.md)
 
-## Возможности
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-- **Индикатор** в правом нижнем углу окна: логотип DeepSeek (кит) шириной ~30 px; красный — сейчас пиковые часы, зелёный — непиковые. Клик открывает диалог.
-- **Диалог**: текущий статус; расписание пиковых часов, пересчитанное из UTC в местное время (в Desktop смещение задаётся опцией `utcOffsetHours`); цены и кнопка «Обновить».
-- **Цены**: модели `deepseek-flash` и `deepseek-v4-pro`, строки «Вход (кэш-хит)», «Вход (кэш-мисс)», «Выход», колонки «Непиковые» и «Пиковые»; USD за 1 млн токенов.
-- **Источник и обновление**: строка источника и времени последнего обновления, баннер с причиной ошибки, если обновление не удалось.
-- **Кэш и запасные данные**: успешно полученные данные сохраняются между перезапусками; при недоступности сети показываются последние успешные или встроенный снимок от 17.12.2026.
-- **Локализация**: русский и английский, переключается вслед за языком приложения; для остальных языков используется английский.
+A GUI plugin for OpenCode Desktop (id `deepseek-peak-status`): a floating DeepSeek whale logo in the bottom-right corner of the window shows whether the DeepSeek API is currently in peak hours (red) or off-peak hours (green). Click it to open the peak-hour schedule in your local time and the current prices.
 
-## Установка
+## Features
 
-### Обычная
+- **Indicator** in the bottom-right corner of the window: a DeepSeek whale logo about 30 px wide; red means peak hours are active, green means off-peak hours. Clicking it opens the dialog.
+- **Dialog**: current status; the peak-hour schedule converted from UTC to local time (in Desktop the offset is set with the `utcOffsetHours` option); prices and a **Refresh** button.
+- **Prices**: `deepseek-flash` and `deepseek-v4-pro` models, "Input (cache hit)", "Input (cache miss)" and "Output" rows, "Off-peak" and "Peak" columns, USD per 1M tokens.
+- **Source and refresh**: the source URL and last update time, plus a banner with the failure reason if a refresh did not succeed.
+- **Cache and fallback**: successfully fetched data is kept between restarts; when the network is unavailable, the last successful data or the built-in snapshot from 17 December 2026 is shown.
+- **Localization**: English and Russian, following the application language; other languages fall back to English.
 
-1. Разместите каталог плагина локально, например `E:\work\opencode\deepseek-offpeak-plugin`. `npm install` для работы не нужен: OpenCode Desktop загружает `gui/` напрямую, а `node_modules` требуется только для проверки типов при разработке.
-2. Добавьте путь к плагину в массив `plugins` в файле `~/.config/opencode/opencode.jsonc`:
+## Requirements
 
-```jsonc
-{
-  "plugins": [
-    "file:///E:/work/opencode/deepseek-offpeak-plugin"
-  ]
-}
-```
+- OpenCode Desktop with GUI plugin support (GUI API contract `1.22`).
+- Node.js and npm are needed only for development checks; the plugin does not require `npm install` to run. Node.js 22 is recommended.
 
-Вместо `file:///...` можно указать абсолютный путь в обычном виде: `"E:/work/opencode/deepseek-offpeak-plugin"`.
+## Installation
 
-3. Перезапустите OpenCode Desktop. При первом запуске появится запрос «Enable plugin …?» с перечнем разрешений — плагин просит только `network` (доступ в сеть для загрузки страницы цен). Подтвердите его.
+1. Clone the repository into a local folder:
 
-Примечания:
+   ```powershell
+   git clone https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin.git
+   ```
 
-- Разрешение привязано к SHA-256 файлов плагина: после правки любого файла OpenCode при следующем запуске спросит подтверждение заново.
-- Включить или выключить GUI-часть и перезагрузить плагин после ошибки можно в Settings › Extensions › Plugins. Чтобы убрать плагин полностью, удалите его запись из `plugins` и перезапустите приложение.
+   `npm install` is not needed to use the plugin: OpenCode Desktop loads `gui/` directly, and `node_modules` is only required for type checking during development.
 
-### Для разработки
+2. Add the path to the plugin to the `plugins` array in `~/.config/opencode/opencode.jsonc`. Use an absolute `file:///` URL for your platform.
 
-```powershell
-opencode-desktop --plugin-dir E:\work\opencode\deepseek-offpeak-plugin
-opencode-desktop --plugin-dir E:\work\opencode\deepseek-offpeak-plugin --plugin-hot
-opencode-desktop --plugin-index
-```
+   Windows:
 
-- `--plugin-dir <папка>` — запустить плагин из папки на один запуск без запроса разрешения; подойдёт и корень пакета, и `...\deepseek-offpeak-plugin\gui`.
-- `--plugin-hot` — перезагружать плагин при сохранении файлов.
-- `--plugin-index` — диагностика: какие плагины найдены, откуда загружены и что добавили.
+   ```jsonc
+   {
+     "plugins": [
+       "file:///C:/Users/<user>/opencode-deepseek-offpeak-plugin"
+     ]
+   }
+   ```
 
-## Обновление данных
+   Linux and macOS:
 
-- При открытии окна плагин сразу показывает данные из кэша или встроенного снимка и в фоне запрашивает свежие.
-- Кнопка «Обновить» в диалоге запускает запрос повторно.
-- Источник по умолчанию — markdown-версия официальной страницы цен: `https://api-docs.deepseek.com/quick_start/pricing.md` (обычная страница: `https://api-docs.deepseek.com/quick_start/pricing`). Таймаут запроса — 15 секунд.
-- Цепочка данных: live → кэш → встроенный снимок. Успешный ответ разбирается и сохраняется в хранилище плагина `profile`, которое переживает перезапуски. Если сети нет, источник ответил ошибкой или формат страницы не распознан, остаются последние успешные данные (кэш или встроенный снимок), а в диалоге появляется баннер с причиной ошибки.
-- Встроенный снимок (цены и расписание от 17.12.2026) используется, только когда нет ни живых, ни сохранённых данных; в диалоге он помечается как «Встроенные данные».
-- **Зеркало или прокси.** Если официальный домен недоступен из вашей сети, укажите свой URL в опции `sourceUrl`:
+   ```jsonc
+   {
+     "plugins": [
+       "file:///home/<user>/opencode-deepseek-offpeak-plugin"
+     ]
+   }
+   ```
+
+   An ordinary absolute path also works instead of `file:///...`, for example `"C:/Users/<user>/opencode-deepseek-offpeak-plugin"`.
+
+3. Restart OpenCode Desktop. On the first launch it asks "Enable plugin …?" and lists the requested permissions; the plugin requests only `network` (access to fetch the pricing page). Confirm it.
+
+Notes:
+
+- The permission is tied to the SHA-256 hash of the plugin files: after editing any file, OpenCode asks for confirmation again on the next launch.
+- You can enable or disable the GUI part and reload the plugin after an error in Settings › Extensions › Plugins. To remove the plugin completely, delete its entry from `plugins` and restart the application.
+
+## Configuration
+
+Plugin options are optional. A full example:
 
 ```jsonc
 {
   "plugins": [
     {
-      "package": "file:///E:/work/opencode/deepseek-offpeak-plugin",
+      "package": "file:///C:/Users/<user>/opencode-deepseek-offpeak-plugin",
       "options": {
         "sourceUrl": "https://mirror.example.com/deepseek/pricing.md",
         "utcOffsetHours": 5
@@ -70,41 +79,77 @@ opencode-desktop --plugin-index
 }
 ```
 
-Зеркало должно отдавать markdown той же структуры, что и официальная страница. Пустое значение `sourceUrl` игнорируется — берётся официальный URL.
-- **Часовой пояс.** В OpenCode Desktop среда выполнения GUI-плагина работает в UTC, поэтому без подсказки расписание пересчитывается с нулевым смещением. Укажите опцию `utcOffsetHours` — смещение вашего местного времени от UTC в часах (допустимы дробные значения, например `5.75` для UTC+5:45; для Екатеринбурга — `5`). Без опции используется смещение среды выполнения плагина. Смещение фиксированное: зоны с переходом на летнее время не отслеживаются, так как в среде выполнения плагина нет базы часовых поясов.
+### `sourceUrl`
 
-## Ограничения
+The default source is the markdown version of the official pricing page: `https://api-docs.deepseek.com/quick_start/pricing.md` (the regular page is `https://api-docs.deepseek.com/quick_start/pricing`). If the official domain is unreachable from your network, set `sourceUrl` to a mirror or proxy URL. The mirror must return markdown with the same structure as the official page. An empty `sourceUrl` is ignored and the official URL is used.
 
-- Прямой доступ к `api-docs.deepseek.com` из некоторых сетей может быть недоступен (таймауты). Тогда при обновлении появится баннер «Не удалось связаться с источником цен…», а индикатор продолжит работать на кэше или встроенных данных; поможет опция `sourceUrl`.
-- Государственные праздники Китая в расчёте статуса не учитываются: в праздничные дни индикатор может показать «пик», хотя фактически сейчас непиковые часы. Примечание в диалоге описывает опубликованное правило DeepSeek (праздники — непиковые часы), однако сам индикатор праздники не учитывает: внутри пиковых окон Пн–Пт по UTC он показывает «пик» даже в праздник.
-- Парсер рассчитан на структуру официальной markdown-страницы цен. Если DeepSeek изменит её, обновление завершится ошибкой «Формат источника цен не распознан…», но уже имеющиеся данные не потеряются.
-- GUI-API OpenCode Desktop экспериментальный и может меняться между версиями; плагин нацелен на контракт `1.22`.
+### `utcOffsetHours`
 
-## Разработка
+In OpenCode Desktop the GUI plugin runtime runs in UTC, so without an offset the schedule is recalculated with a zero offset. Set `utcOffsetHours` to your local time offset from UTC in hours. Fractional values are allowed, for example `5.75` for UTC+5:45. Without the option, the runtime offset is used. The offset is fixed: daylight saving transitions are not tracked, because the plugin runtime has no time zone database.
+
+## Data updates
+
+- When the window opens, the plugin immediately shows cached or built-in data and fetches fresh data in the background.
+- The **Refresh** button in the dialog sends the request again. The request timeout is 15 seconds.
+- The data chain is live → cache → built-in snapshot. A successful response is parsed and saved in the plugin store `profile`, which survives restarts.
+- If the network is unavailable, the source returns an error, or the page format is not recognized, the last successful data (cache or built-in snapshot) stays in place and the dialog shows a banner with the reason.
+- The built-in snapshot (prices and schedule as of 17 December 2026) is used only when neither live nor cached data is available; the dialog marks it as embedded data.
+
+## Development
+
+Run the plugin from a local folder without installing it permanently:
 
 ```powershell
-cd E:\work\opencode\deepseek-offpeak-plugin
-npm install          # devDependencies: @opencode/plugin 2.6.4, typescript
-npm test             # node --test tests/ — тесты расписания, парсера цен, локалей и логотипа
-npm run typecheck    # tsc --noEmit -p gui/tsconfig.json
+opencode-desktop --plugin-dir <path-to-plugin>
+opencode-desktop --plugin-dir <path-to-plugin> --plugin-hot
+opencode-desktop --plugin-index
 ```
 
-Структура:
+- `--plugin-dir <path>` runs the plugin from a folder for one launch without a permission prompt; both the package root and `<path-to-plugin>/gui` work.
+- `--plugin-hot` reloads the plugin when files are saved.
+- `--plugin-index` prints diagnostics: which plugins were found, where they were loaded from and what they added.
 
-| Путь | Назначение |
+Install dependencies and run the checks:
+
+```powershell
+git clone https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin.git
+cd opencode-deepseek-offpeak-plugin
+npm ci
+npm test          # node --test tests/: schedule, pricing parser, locales and logo
+npm run typecheck # tsc --noEmit -p gui/tsconfig.json
+```
+
+Project structure:
+
+| Path | Purpose |
 | --- | --- |
-| `gui/plugin.toml` | манифест: id, версия, контракт, capability `network`, хранилище `profile` |
-| `gui/init.js` | оконная половина: слот-индикатор, диалог, загрузка по сети, кэш |
-| `gui/logo.js` | геометрия логотипа DeepSeek: SVG path, запечённый в логические px элемента 30×22.5 (без `viewBox`), и фабрика фигур `ui.canvas` — одна плоская заливка без обводки |
-| `gui/pricing.js` | парсер markdown-страницы цен: модели, цены, расписание |
-| `gui/schedule.js` | проверка пикового часа, пересчёт UTC-расписания в местную неделю |
-| `gui/embedded.js` | встроенный снимок цен и расписания от 17.12.2026 |
-| `gui/locales/en.json`, `gui/locales/ru.json` | строки интерфейса |
-| `tests/` | тесты `node --test` и фикстуры в `tests/fixtures/`: markdown-страницы цен и SVG-логотип DeepSeek |
+| `gui/plugin.toml` | Manifest: id, version, contract, `network` capability, `profile` store |
+| `gui/init.js` | Window half: indicator slot, dialog, network fetching, cache |
+| `gui/logo.js` | DeepSeek logo geometry: SVG path baked into logical element pixels of 30×22.5 (no `viewBox`), and the `ui.canvas` shape factory — one flat fill without a stroke |
+| `gui/pricing.js` | Markdown pricing page parser: models, prices, schedule |
+| `gui/schedule.js` | Peak-hour check and conversion of the UTC schedule into the local week |
+| `gui/embedded.js` | Built-in prices and schedule snapshot from 17 December 2026 |
+| `gui/locales/en.json`, `gui/locales/ru.json` | Interface strings |
+| `tests/` | `node --test` tests and fixtures in `tests/fixtures/`: pricing markdown pages and the DeepSeek logo SVG |
 
-## Совместимость
+## Limitations
 
-- OpenCode Desktop с поддержкой GUI-плагинов: `package.json` экспортирует `./gui-experimental` → `gui/plugin.toml`.
-- Контракт GUI-API: `1.22`.
-- Типы и схемы: `@opencode/plugin` 2.6.4.
-- Плагин состоит только из оконной половины (без app- и серверной частей); capabilities: `network`; stores: `profile`.
+- Direct access to `api-docs.deepseek.com` may be unavailable from some networks (timeouts). In that case a refresh shows the banner "Could not reach the pricing source…" while the indicator keeps working from cache or built-in data; the `sourceUrl` option helps.
+- Chinese public holidays are not taken into account when calculating the status: on holidays the indicator may show "peak" even though the hours are actually off-peak. The note in the dialog describes DeepSeek's published rule (holidays are off-peak), but the indicator itself does not account for holidays: inside peak windows Monday–Friday UTC it shows "peak" even on a holiday.
+- The parser targets the structure of the official markdown pricing page. If DeepSeek changes it, a refresh fails with "Pricing source format not recognized…", but existing data is not lost.
+- The OpenCode Desktop GUI API is experimental and may change between versions; the plugin targets contract `1.22`.
+
+## Compatibility
+
+- OpenCode Desktop with GUI plugin support: `package.json` exports `./gui-experimental` → `gui/plugin.toml`.
+- GUI API contract: `1.22`.
+- Types and schemas: `@opencode/plugin` 2.6.4.
+- The plugin consists of the window half only (no app or server parts); capabilities: `network`; stores: `profile`.
+
+## License
+
+[MIT](LICENSE) © 2026 Ilja Gnezdilov.
+
+## Trademarks
+
+DeepSeek and the DeepSeek logo are trademarks of their respective owner. This project is unofficial and is not affiliated with, sponsored by, or endorsed by DeepSeek. The logo is used only to identify the service whose peak hours and prices are displayed.

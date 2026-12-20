@@ -3,6 +3,26 @@
   "version": "1.2.1",
   "private": true,
   "description": "DeepSeek API peak/off-peak indicator with schedule and pricing",
+  "license": "MIT",
+  "author": "Ilja Gnezdilov",
+  "homepage": "https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin.git"
+  },
+  "bugs": {
+    "url": "https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin/issues"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-desktop",
+    "deepseek",
+    "deepseek-api",
+    "plugin",
+    "gui-plugin",
+    "pricing",
+    "off-peak"
+  ],
   "scripts": {
     "typecheck": "tsc --noEmit -p gui/tsconfig.json",
     "test": "node --test tests/"
