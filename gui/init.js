@@ -3,9 +3,10 @@
 /**
  * Window half of the DeepSeek peak/off-peak indicator.
  *
- * Draws a status dot in the bottom-right corner of the window overlay: danger
- * during DeepSeek peak hours, success otherwise. Clicking the dot opens a
- * dialog with the local peak schedule and current prices.
+ * Draws the DeepSeek logo (a whale) in the bottom-right corner of the window
+ * overlay: the `status-danger` token during DeepSeek peak hours, the
+ * `status-success` token otherwise. Clicking the logo opens a dialog with the
+ * local peak schedule and current prices.
  */
 
 const plugin = require("@opencode/plugin");
@@ -13,6 +14,7 @@ const ui = require("@opencode/ui");
 const { isPeak, msUntilNextChange, localWeek, groupDays } = require("./schedule.js");
 const { EMBEDDED_PROFILE } = require("./embedded.js");
 const { parsePricing, PricingParseError, isProfile } = require("./pricing.js");
+const { LOGO_VIEW_W, LOGO_VIEW_H, LOGO_W, LOGO_H, logoShapes } = require("./logo.js");
 
 /**
  * @typedef {import("./embedded.js").Profile} Profile
@@ -258,25 +260,32 @@ module.exports = plugin.defineWindow((ctx) => {
         "indicator",
         String(changed.Version()) + ":" + (props.width ?? "full") + "x" + (props.height ?? "full"),
         () => {
-          // Key "dot" is the pricing dialog's focus return target.
-          const dot = ui.box({
-            key: "dot",
-            pin: { right: 18, bottom: 18 },
-            w: 30,
-            h: 30,
-            radius: 15,
-            fill: status === "peak" ? "status-danger" : "status-success",
-            border: "bg-base",
-            borderWidth: 2,
-            role: "button",
-            focusable: true,
-            cursor: "pointer",
-            label: I18n.T(status === "peak" ? "indicator.label.peak" : "indicator.label.offPeak"),
-            help: I18n.T(status === "peak" ? "indicator.help.peak" : "indicator.help.offPeak"),
-            helpSide: "left",
-            pressScale: 0.94,
-            onPress: view.Handler(() => Dialog.Open("pricing")),
-          });
+          // Key "dot" is the pricing dialog's focus return target and the indicator button's key.
+          const dot = ui.box(
+            {
+              key: "dot",
+              pin: { right: 18, bottom: 18 },
+              w: 30,
+              h: 30,
+              center: true,
+              role: "button",
+              focusable: true,
+              cursor: "pointer",
+              label: I18n.T(status === "peak" ? "indicator.label.peak" : "indicator.label.offPeak"),
+              help: I18n.T(status === "peak" ? "indicator.help.peak" : "indicator.help.offPeak"),
+              helpSide: "left",
+              pressScale: 0.94,
+              onPress: view.Handler(() => Dialog.Open("pricing")),
+            },
+            [
+              ui.canvas({
+                w: LOGO_W,
+                h: LOGO_H,
+                viewBox: [LOGO_VIEW_W, LOGO_VIEW_H],
+                shapes: logoShapes(status === "peak" ? "status-danger" : "status-success"),
+              }),
+            ],
+          );
           return ui.box({ w: props.width ?? "full", h: props.height ?? "full" }, [dot]);
         },
       ),
