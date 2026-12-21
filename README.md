@@ -22,6 +22,37 @@ A GUI plugin for OpenCode Desktop (id `deepseek-peak-status`): a floating DeepSe
 
 ## Installation
 
+### Option A — from the zip archive (recommended)
+
+The release archive contains everything the plugin needs to run: the package folder `deepseek-off-peak` with `package.json`, the `gui/` folder, the licence and the readme files. `npm install` is not required.
+
+1. Unpack `deepseek-off-peak-1.3.0.zip` into the OpenCode plugins folder, which OpenCode Desktop scans automatically (`~/.config/opencode/plugins/`, on Windows `%USERPROFILE%\.config\opencode\plugins\`).
+
+   Windows (PowerShell):
+
+   ```powershell
+   Expand-Archive -LiteralPath .\deepseek-off-peak-1.3.0.zip -DestinationPath "$env:USERPROFILE\.config\opencode\plugins"
+   ```
+
+   Linux and macOS:
+
+   ```sh
+   unzip deepseek-off-peak-1.3.0.zip -d ~/.config/opencode/plugins
+   ```
+
+   The archive has a single top-level folder, `deepseek-off-peak`, so the result is `~/.config/opencode/plugins/deepseek-off-peak/`. When extracting with Windows Explorer, set the destination to `%USERPROFILE%\.config\opencode\plugins` — do not extract into a folder named after the archive, otherwise the package ends up nested and is not found. Do not add the plugin to `opencode.jsonc`: packages in the plugins folder are loaded automatically.
+
+2. Restart OpenCode Desktop. On the first launch it asks "Enable plugin DeepSeek Off-Peak?" and lists the requested permissions; the plugin requests only `network` (access to fetch the pricing page). Confirm it.
+
+Notes:
+
+- To update, close OpenCode Desktop, delete the old `plugins/deepseek-off-peak` folder and unpack the new archive in its place. Delete the folder rather than unpacking over it: files removed in the new version would otherwise stay behind. The permission is tied to the SHA-256 hash of the plugin files, so OpenCode asks for confirmation again after an update.
+- If you previously installed the plugin from a git clone or through an `opencode.jsonc` entry, remove that entry (and the clone) first, otherwise the same plugin id `deepseek-peak-status` is loaded twice.
+- To remove the plugin installed from the archive, delete the `plugins/deepseek-off-peak` folder and restart the application.
+- To build the archive locally from the repository: `npm run build`; the result is `dist/deepseek-off-peak-<version>.zip` (requires Node.js and npm, no `npm install` needed).
+
+### Option B — from a git clone
+
 1. Clone the repository into a local folder:
 
    ```powershell
@@ -110,8 +141,9 @@ Install dependencies and run the checks:
 git clone https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin.git
 cd opencode-deepseek-offpeak-plugin
 npm ci
-npm test          # node --test tests/: schedule, pricing parser, refresh, timezone, locales and logo
+npm test          # node --test tests/: schedule, pricing parser, refresh, timezone, locales, logo and zip packaging
 npm run typecheck # tsc --noEmit -p gui/tsconfig.json
+npm run build     # dist/deepseek-off-peak-<version>.zip: package.json + gui/ + LICENSE + README.md + README.ru.md
 ```
 
 Project structure:
@@ -126,6 +158,9 @@ Project structure:
 | `gui/embedded.js` | Built-in prices and schedule snapshot from 17 December 2026 |
 | `gui/locales/en.json`, `gui/locales/ru.json` | Interface strings |
 | `tests/` | `node --test` tests and fixtures in `tests/fixtures/`: pricing markdown pages and the DeepSeek logo SVG |
+| `scripts/pack.mjs` | Builds `dist/deepseek-off-peak-<version>.zip` with no dependencies (zip writer on `node:zlib`) |
+| `tests/pack.test.js` | Checks the zip manifest, round-trip of every entry and validation failures |
+| `dist/` | Build output (ignored by git) |
 
 ## Limitations
 

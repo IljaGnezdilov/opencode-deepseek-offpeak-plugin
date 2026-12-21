@@ -22,6 +22,37 @@ GUI-плагин для OpenCode Desktop (id `deepseek-peak-status`): плава
 
 ## Установка
 
+### Вариант A — из zip-архива (рекомендуется)
+
+Архив релиза содержит всё, что нужно плагину для работы: папку-пакет `deepseek-off-peak` с `package.json`, папку `gui/`, лицензию и readme. `npm install` не требуется.
+
+1. Распакуйте `deepseek-off-peak-1.3.0.zip` в папку плагинов OpenCode, которую OpenCode Desktop сканирует автоматически (`~/.config/opencode/plugins/`, в Windows — `%USERPROFILE%\.config\opencode\plugins\`).
+
+   Windows (PowerShell):
+
+   ```powershell
+   Expand-Archive -LiteralPath .\deepseek-off-peak-1.3.0.zip -DestinationPath "$env:USERPROFILE\.config\opencode\plugins"
+   ```
+
+   Linux и macOS:
+
+   ```sh
+   unzip deepseek-off-peak-1.3.0.zip -d ~/.config/opencode/plugins
+   ```
+
+   В архиве одна папка верхнего уровня — `deepseek-off-peak`, поэтому в итоге получится `~/.config/opencode/plugins/deepseek-off-peak/`. При распаковке через Проводник Windows укажите в качестве назначения `%USERPROFILE%\.config\opencode\plugins` — не распаковывайте в папку с именем архива, иначе пакет окажется вложенным и не будет найден. Добавлять плагин в `opencode.jsonc` не нужно: пакеты из папки плагинов загружаются автоматически.
+
+2. Перезапустите OpenCode Desktop. При первом запуске появится запрос «Enable plugin DeepSeek Off-Peak?» с перечнем разрешений — плагин просит только `network` (доступ в сеть для загрузки страницы цен). Подтвердите его.
+
+Примечания:
+
+- Для обновления закройте OpenCode Desktop, удалите старую папку `plugins/deepseek-off-peak` и распакуйте на её место новый архив. Именно удалите папку, а не распаковывайте поверх: иначе файлы, удалённые в новой версии, останутся. Разрешение привязано к SHA-256 файлов плагина, поэтому после обновления OpenCode спросит подтверждение заново.
+- Если раньше плагин был установлен из git clone или через запись в `opencode.jsonc`, сначала уберите эту запись (и клон), иначе один и тот же id плагина `deepseek-peak-status` загрузится дважды.
+- Чтобы убрать плагин, установленный из архива, удалите папку `plugins/deepseek-off-peak` и перезапустите приложение.
+- Собрать архив локально из репозитория: `npm run build`; результат — `dist/deepseek-off-peak-<version>.zip` (нужны Node.js и npm, `npm install` не требуется).
+
+### Вариант B — из git clone
+
 1. Клонируйте репозиторий в локальную папку:
 
    ```powershell
@@ -110,8 +141,9 @@ opencode-desktop --plugin-index
 git clone https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin.git
 cd opencode-deepseek-offpeak-plugin
 npm ci
-npm test          # node --test tests/: расписание, парсер цен, обновление, часовой пояс, локали и логотип
+npm test          # node --test tests/: расписание, парсер цен, обновление, часовой пояс, локали, логотип и упаковка в zip
 npm run typecheck # tsc --noEmit -p gui/tsconfig.json
+npm run build     # dist/deepseek-off-peak-<version>.zip: package.json + gui/ + LICENSE + README.md + README.ru.md
 ```
 
 Структура:
@@ -126,6 +158,9 @@ npm run typecheck # tsc --noEmit -p gui/tsconfig.json
 | `gui/embedded.js` | Встроенный снимок цен и расписания от 17.12.2026 |
 | `gui/locales/en.json`, `gui/locales/ru.json` | Строки интерфейса |
 | `tests/` | Тесты `node --test` и фикстуры в `tests/fixtures/`: markdown-страницы цен и SVG-логотип DeepSeek |
+| `scripts/pack.mjs` | Сборка `dist/deepseek-off-peak-<version>.zip` без зависимостей (zip-writer на `node:zlib`) |
+| `tests/pack.test.js` | Проверка состава zip, побайтового round-trip каждой записи и ошибок валидации |
+| `dist/` | Результат сборки (игнорируется git) |
 
 ## Ограничения
 
