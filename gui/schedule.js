@@ -126,9 +126,10 @@ function localMinuteOfDay(ms) {
  * Converts the UTC schedule into the local week (Monday..Sunday) containing
  * `ms`, using an explicit UTC offset in minutes.
  *
- * Desktop GUI VM runs UTC-pinned (`getTimezoneOffset()` is 0), so the host
- * passes the client offset explicitly; the default falls back to the machine's
- * current offset. Fractional offsets (e.g. `345` for UTC+5:45) are supported.
+ * Desktop GUI VM runs UTC-pinned (`getTimezoneOffset()` is 0), so callers pass
+ * the client offset from the host's System service explicitly; the default
+ * falls back to the machine's current offset. Fractional offsets (e.g. `345`
+ * for UTC+5:45) are supported.
  *
  * Window occurrences are matched in the shifted-instant domain: every instant
  * is shifted by `offsetMinutes`, and all day boundaries and wall-clock minutes

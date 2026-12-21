@@ -9,7 +9,7 @@ A GUI plugin for OpenCode Desktop (id `deepseek-peak-status`): a floating DeepSe
 ## Features
 
 - **Indicator** in the bottom-right corner of the window: a DeepSeek whale logo about 30 px wide; red means peak hours are active, green means off-peak hours. Clicking it opens the dialog.
-- **Dialog**: current status; the peak-hour schedule converted from UTC to local time (in Desktop the offset is set with the `utcOffsetHours` option); prices and a **Refresh** button.
+- **Dialog**: current status; the peak-hour schedule converted from UTC to local time; prices and a **Refresh** button.
 - **Prices**: `deepseek-flash` and `deepseek-v4-pro` models, "Input (cache hit)", "Input (cache miss)" and "Output" rows, "Off-peak" and "Peak" columns, USD per 1M tokens.
 - **Source and refresh**: the source URL and last update time, plus a banner with the failure reason if a refresh did not succeed.
 - **Cache and fallback**: successfully fetched data is kept between restarts; when the network is unavailable, the last successful data or the built-in snapshot from 17 December 2026 is shown.
@@ -71,8 +71,7 @@ Plugin options are optional. A full example:
     {
       "package": "file:///C:/Users/<user>/opencode-deepseek-offpeak-plugin",
       "options": {
-        "sourceUrl": "https://mirror.example.com/deepseek/pricing.md",
-        "utcOffsetHours": 5
+        "sourceUrl": "https://mirror.example.com/deepseek/pricing.md"
       }
     }
   ]
@@ -82,10 +81,6 @@ Plugin options are optional. A full example:
 ### `sourceUrl`
 
 The default source is the markdown version of the official pricing page: `https://api-docs.deepseek.com/quick_start/pricing.md` (the regular page is `https://api-docs.deepseek.com/quick_start/pricing`). If the official domain is unreachable from your network, set `sourceUrl` to a mirror or proxy URL. The mirror must return markdown with the same structure as the official page. An empty `sourceUrl` is ignored and the official URL is used.
-
-### `utcOffsetHours`
-
-In OpenCode Desktop the GUI plugin runtime runs in UTC, so without an offset the schedule is recalculated with a zero offset. Set `utcOffsetHours` to your local time offset from UTC in hours. Fractional values are allowed, for example `5.75` for UTC+5:45. Without the option, the runtime offset is used. The offset is fixed: daylight saving transitions are not tracked, because the plugin runtime has no time zone database.
 
 ## Data updates
 
@@ -115,7 +110,7 @@ Install dependencies and run the checks:
 git clone https://github.com/IljaGnezdilov/opencode-deepseek-offpeak-plugin.git
 cd opencode-deepseek-offpeak-plugin
 npm ci
-npm test          # node --test tests/: schedule, pricing parser, locales and logo
+npm test          # node --test tests/: schedule, pricing parser, refresh, timezone, locales and logo
 npm run typecheck # tsc --noEmit -p gui/tsconfig.json
 ```
 
@@ -136,6 +131,7 @@ Project structure:
 
 - Direct access to `api-docs.deepseek.com` may be unavailable from some networks (timeouts). In that case a refresh shows the banner "Could not reach the pricing source…" while the indicator keeps working from cache or built-in data; the `sourceUrl` option helps.
 - Chinese public holidays are not taken into account when calculating the status: on holidays the indicator may show "peak" even though the hours are actually off-peak. The note in the dialog describes DeepSeek's published rule (holidays are off-peak), but the indicator itself does not account for holidays: inside peak windows Monday–Friday UTC it shows "peak" even on a holiday.
+- The local schedule for the week is computed with the current UTC offset. In the week of a daylight saving transition, days on the other side of the transition may be shown shifted by the size of the transition.
 - The parser targets the structure of the official markdown pricing page. If DeepSeek changes it, a refresh fails with "Pricing source format not recognized…", but existing data is not lost.
 - The OpenCode Desktop GUI API is experimental and may change between versions; the plugin targets contract `1.22`.
 

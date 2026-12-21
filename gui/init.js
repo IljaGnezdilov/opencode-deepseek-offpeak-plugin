@@ -87,14 +87,9 @@ module.exports = plugin.defineWindow((ctx) => {
       ? ctx.options.sourceUrl
       : DEFAULT_SOURCE_URL;
 
-  // Desktop GUI VM runs UTC-pinned, so `new Date()` reports a zero offset there;
-  // the `utcOffsetHours` option passes the client offset explicitly (fractional
-  // hours are allowed, e.g. 5.75 for UTC+5:45). Without it, the VM offset is used.
-  const utcOffsetOption = ctx.options?.utcOffsetHours;
-  const utcOffsetMinutes =
-    typeof utcOffsetOption === "number" && Number.isFinite(utcOffsetOption)
-      ? utcOffsetOption * 60
-      : -new Date().getTimezoneOffset();
+  // The Desktop GUI VM runs UTC-pinned, so its `Date` reports a zero offset;
+  // the host's System service supplies the client clock and local UTC offset.
+  const System = ctx.GetService("System");
 
   const I18n = ctx.GetService("I18n");
   // Language change rebuilds the localized label and tooltip.
@@ -114,7 +109,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
   // Current indicator state; tick() and applyProfile() are its writers, both fire `changed`.
   /** @type {"peak" | "offPeak"} */
-  let status = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
+  let status = isPeak(profile.schedule, System.Now()) ? "peak" : "offPeak";
 
   /** @type {RefreshState} */
   let refreshState = { tag: "idle", attempt: 0, code: null, status: 0 };
@@ -130,12 +125,12 @@ module.exports = plugin.defineWindow((ctx) => {
   /** @type {TaskHandle | null} */
   let timer = null;
 
-  // Last observed local UTC offset; a change means a DST transition has shifted the local schedule.
-  let timezoneOffset = new Date().getTimezoneOffset();
+  // Last observed local UTC offset in minutes; a change means a DST transition has shifted the local schedule.
+  let timezoneOffsetMinutes = System.UtcOffset(System.Now()) / 60;
 
   function scheduleTick() {
     if (timer) task.cancel(timer);
-    const delta = msUntilNextChange(profile.schedule, Date.now());
+    const delta = msUntilNextChange(profile.schedule, System.Now());
     // Cap at MAX_TICK_SECONDS so a missed wake-up (system sleep) is corrected within 15 minutes.
     const seconds = Math.min(Math.max(1, Math.ceil(delta / 1000) + 1), MAX_TICK_SECONDS);
     timer = task.delay(seconds, tick);
@@ -143,11 +138,12 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function tick() {
     timer = null;
+    const now = System.Now();
     // A changed UTC offset (DST) shifts the local schedule; firing invalidates the dialog memo.
-    const currentOffset = new Date().getTimezoneOffset();
-    const offsetChanged = currentOffset !== timezoneOffset;
-    timezoneOffset = currentOffset;
-    const next = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
+    const currentOffset = System.UtcOffset(now) / 60;
+    const offsetChanged = currentOffset !== timezoneOffsetMinutes;
+    timezoneOffsetMinutes = currentOffset;
+    const next = isPeak(profile.schedule, now) ? "peak" : "offPeak";
     if (next !== status || offsetChanged) {
       status = next;
       changed.Fire();
@@ -156,9 +152,10 @@ module.exports = plugin.defineWindow((ctx) => {
   }
 
   /**
-   * Applies a profile to status, timer and dialog. The single path that
-   * applies a profile is profileStore.Changed (including sets from another
-   * window); refresh() writes to the store and lets Changed apply it.
+   * Applies a profile to status, timer and dialog. Used for store updates from
+   * other windows, and directly by refresh() after its own store write: the
+   * store may not notify this window about that write, or the notification
+   * may not repaint the open dialog.
    *
    * @param {Profile} next
    */
@@ -172,13 +169,22 @@ module.exports = plugin.defineWindow((ctx) => {
      * "Fires also when another window sets it").
      */
     refreshState = { tag: "idle", attempt: refreshState.attempt + 1, code: null, status: 0 };
-    status = isPeak(profile.schedule, Date.now()) ? "peak" : "offPeak";
+    status = isPeak(profile.schedule, System.Now()) ? "peak" : "offPeak";
     scheduleTick();
     changed.Fire();
   }
 
+  // Set by refresh() around its own store write so the local window applies the
+  // new profile explicitly after the write, not through the Changed dispatch.
+  let ownStoreWrite = false;
+
   profileStore.Changed.Connect((value) => {
-    if (isProfile(value)) applyProfile(/** @type {Profile} */ (value));
+    if (ownStoreWrite) return;
+    if (!isProfile(value)) return;
+    // A delayed notification about our own write must not re-apply (or clobber
+    // an in-flight refresh): the profile it carries is already applied.
+    if (JSON.stringify(value) === JSON.stringify(profile)) return;
+    applyProfile(/** @type {Profile} */ (value));
   });
 
   /** @type {TaskHandle | null} */
@@ -226,14 +232,22 @@ module.exports = plugin.defineWindow((ctx) => {
         }
         const parsed = parsePricing(res.text);
         if (refreshState.attempt !== attempt) return;
-        // profileStore.Changed applies the new profile synchronously.
-        profileStore.Set({
+        const next = /** @type {Profile} */ ({
           schema: 1,
           source: "live",
-          at: Date.now(),
+          at: System.Now(),
           models: parsed.models,
           schedule: parsed.schedule,
         });
+        // Saving may not notify this window, so the profile is applied directly
+        // after the write; profileStore.Changed covers updates from other windows.
+        ownStoreWrite = true;
+        try {
+          profileStore.Set(next);
+        } finally {
+          ownStoreWrite = false;
+        }
+        applyProfile(next);
       } catch (error) {
         fail(error instanceof PricingParseError ? "parse" : "network", 0);
       }
@@ -297,7 +311,8 @@ module.exports = plugin.defineWindow((ctx) => {
     size: "normal",
     render: (view) =>
       view.Memo("pricing", String(changed.Version()), () => {
-        const groups = groupDays(localWeek(profile.schedule, Date.now(), utcOffsetMinutes));
+        const now = System.Now();
+        const groups = groupDays(localWeek(profile.schedule, now, System.UtcOffset(now) / 60));
         const statusColor = status === "peak" ? "status-danger" : "status-success";
 
         return ui.frame(
